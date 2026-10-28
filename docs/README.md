@@ -41,6 +41,7 @@ contextual explanations, and troubleshooting.
 | [HTTPS](https.md) | Verified defaults, opt-in insecure workload requests, and separate trust settings |
 | [Distributed workers](workers.md) | Named catalog, connection checks, tokens, TLS, shared schedules, quotas, and unknown traffic |
 | [Team workspace setup](team-workspace.md) | PostgreSQL setup, Keycloak sign-in, LDAP boundary, membership and shared authoring |
+| [Durable team submissions](team-queue.md) | Current source after v0.9.0: configured admission, frozen revisions, FIFO and a repository execution slot; executor pending |
 | [Team Tests editor](team-editor.md) | Shared authoring, managed references, private drafts and conflict recovery |
 | [Shared test documents](shared-tests.md) | Explicit public fields, managed bindings, safe authoring/copy/export and executor trust |
 | [Managed secrets and team metadata](managed-secrets.md) | Reference catalog, mounted-file boundary, API access and pending execution integration |

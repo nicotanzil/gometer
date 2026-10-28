@@ -52,9 +52,11 @@ Detailed rows link directly to the relevant official manual pages.
 - [x] Searchable in-app comparison with honest availability and official references.
 - [x] Sequential journey/step canvas, assertions, extraction, data and variable controls.
 - [x] Native embedded CSV import, column mapping, shared/per-user rows and recycle/normal-stop EOF for local users-mode journeys.
-- [ ] CSV rate/fleet allocation, JMX CSV conversion, headerless files, encodings and remaining sharing/EOF options.
+- [x] Guided UTF-8 JMX CSV attachment, including explicit headerless names and reviewed sharing/EOF policies.
+- [ ] CSV rate/fleet allocation, alternate encodings and remaining sharing/EOF options.
 - [ ] Regex, boundary, CSS, XPath, JSONPath and JMESPath extraction and assertions.
-- [ ] Authentication helpers, credentials from environment, redirects, form/multipart uploads.
+- [x] Personal local HTTP setup with immutable token exports, static JMX forms and bounded opt-in redirects.
+- [ ] Authentication helpers, credentials from environment, dynamic form encoding, multipart uploads and broader redirect conformance.
 - [ ] Custom workload CAs, mutual TLS, proxy/DNS/cache/connection settings.
 - [ ] Recording/import pipeline with filters, correlation review and capture redaction.
 
@@ -112,8 +114,8 @@ resource accounting, bounded payloads and cancellation deadlines.
 - [ ] External metric sinks, mail/custom listeners and extension lifecycle controls.
 - [ ] Decide compatibility for deprecated components, including legacy MongoDB.
 
-Initial slice: [guided JMX import](jmx-import.md) analyzes JMeter 5.6.3 plans,
-maps a limited set of duration-based HTTP journeys, and preserves blocked plans
+Initial slice: [guided JMX import](jmx-import.md) analyzes reviewed JMeter 5.3/5.6.3 plans,
+maps finite/duration HTTP journeys and the [authenticated CSV subset](jmx-authenticated-csv.md), and preserves blocked plans
 as non-runnable migration drafts. Per-component blockers, property inputs,
 required runtime review, original source retention, and counted native HTTP
 fixtures are implemented. Full component coverage and cross-engine conformance

@@ -46,7 +46,7 @@ func readMigration(w http.ResponseWriter, r *http.Request) (migrationRequest, jm
 	if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
 		return req, jmx.Report{}, fmt.Errorf("send the JMX import as application/json")
 	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6*jmx.MaxSourceBytes+65536))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 12*jmx.MaxSourceBytes+65536))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&req); err != nil {
 		return req, jmx.Report{}, fmt.Errorf("invalid JMX import request: %w", err)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"time"
 
 	"gometer/internal/identity"
@@ -24,6 +25,7 @@ func workspaceServe(ctx context.Context, args []string, stdout, stderr io.Writer
 	clientID := envString(fs, "client-id", "GOMETER_OIDC_CLIENT_ID", "", "confidential OIDC client ID")
 	redirect := envString(fs, "redirect-uri", "GOMETER_OIDC_REDIRECT_URI", "", "exact HTTPS callback; must be public origin + /auth/callback")
 	ca := envString(fs, "oidc-ca", "GOMETER_OIDC_CA", "", "optional additional PEM CA file")
+	queueCapacityText := envString(fs, "queue-capacity", "GOMETER_TEAM_QUEUE_CAPACITY", "0", "maximum waiting submissions; zero disables new admissions")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -32,6 +34,11 @@ func workspaceServe(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	if fs.NArg() != 0 {
 		fmt.Fprintln(stderr, "workspace serve accepts options only")
+		return 2
+	}
+	queueCapacity, err := strconv.ParseInt(*queueCapacityText, 10, 32)
+	if err != nil || queueCapacity < 0 {
+		fmt.Fprintln(stderr, "Queue capacity must be zero (disabled) or a positive 32-bit integer; set GOMETER_TEAM_QUEUE_CAPACITY or -queue-capacity.")
 		return 2
 	}
 	key, err := base64.StdEncoding.DecodeString(os.Getenv("GOMETER_LOGIN_KEY"))
@@ -61,7 +68,7 @@ func workspaceServe(ctx context.Context, args []string, stdout, stderr io.Writer
 		return 2
 	}
 	defer provider.Close()
-	handler, err := team.New(db, provider, team.Options{Origin: *origin, WorkspaceID: *id, LoginKey: key})
+	handler, err := team.New(db, provider, team.Options{Origin: *origin, WorkspaceID: *id, LoginKey: key, QueueCapacity: int(queueCapacity)})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2

@@ -213,9 +213,44 @@ The shared dashboard, worker catalog and existing result visualization already
 have local changes. Use narrow edits and isolated test workspaces. Do not mix
 this work with the separate form-layout prototype.
 
-## Current status
+## Current status — 28 October 2026
 
-Planning only. The earlier diagnosis ran the actual importer and controlled
-source variants; no JMeter reference run, new importer feature or runtime change
-has been implemented for this plan yet. The milestone acceptance checks above
-are proposed work, not completed validation.
+The scoped converter/runtime implementation is present and locally verified.
+Milestones 1–6 are implemented, including the explicit personal/team boundary.
+Milestone 7 has local reference, native, HTTP and browser evidence; validation of
+the user's actual CSV remains pending because that file was not supplied.
+No original workload/authentication target was contacted.
+
+- Pinned Apache JMeter 5.3 and 5.6.3 archives were SHA-512 verified and executed
+  with JDK 11 against two independently counted loopback fixtures. Both observed
+  one authentication request, six application requests, correct scoped headers,
+  a shared token, retained first CSV row and expected recycling. Redirect,
+  missing-token and static form variants record the explicit differences.
+- The guided browser flow checks file choice, explicit CSV attachment/UTF-8,
+  property decisions, runtime review, stage preview, save, run, bundle import,
+  retained source/attachments and script rejection. Authoring sends no traffic.
+  The source attachment was reanalyzed with zero blockers and one missing CSV
+  input; no runnable configuration is returned until that input is supplied.
+- A 15-user native run kept the full 300-second load window: one setup request,
+  128487 independently counted workload requests, exactly 128487 reported
+  completed attempts, peak observed concurrency 15. Setup was excluded from
+  workload metrics; the user-schedule chart also defers admission until setup
+  completes. A deliberately slow setup has a separate duration regression.
+- Failed/missing-token/canceled setup, immutable exports, response caps,
+  redirect deadlines/hop limits/methods/cookies, schema 12 and forged bundle
+  observations are covered at the approved converter, native and HTTP seams.
+- `make check build` passed (UI checks, vet, all Go race tests, both binaries).
+  The journey and results browser suites passed, including keyboard/touch
+  inspection, old-run reload, themes and narrow layouts. The JMX results flow
+  passed in three themes at 1440/768/390/320 pixels.
+- BUILD ALPHA verified the shared-Test/draft setup rejection through the
+  authenticated PostgreSQL boundary with race detection. Setup remains personal
+  and local; no team executor capability is claimed.
+
+The [conversion contract and reproduction guide](../jmx-authenticated-csv.md)
+records the supported subset and differences. GoMeter aborts admission when
+setup fails, while the source Continue policy proceeds with an empty token.
+Native 307/308 body replay also differs from the pinned source engines; the
+runtime review states this explicitly. Broader JSONPath/BeanShell, teardown,
+dynamic named forms, additional CSV dialects, distributed setup and token
+refresh remain outside this increment. No commit, push or deployment was made.

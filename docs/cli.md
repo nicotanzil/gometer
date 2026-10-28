@@ -171,14 +171,17 @@ requires environment-only `GOMETER_LOGIN_KEY`: base64-encoded 32 random bytes,
 shared across sign-in instances. The OIDC callback must exactly equal the public
 origin plus `/auth/callback`. Migrate and initialize before serving. The backend
 listener is HTTP; a trusted HTTPS ingress is required for browser cookies. Team
-test editing, managed-reference selection and private drafts are available; queued
-execution is not enabled. See [session setup](team-workspace.md#browser-sign-in-service)
+test editing, managed-reference selection and private drafts are available. Current
+source also accepts durable submissions when `-queue-capacity` /
+`GOMETER_TEAM_QUEUE_CAPACITY` is explicitly positive; omission or `0` disables new
+admissions. The executor and Queue screen are not enabled. See
+[submission behavior](team-queue.md). See [session setup](team-workspace.md#browser-sign-in-service)
 and the [editor guide](team-editor.md).
 
 ## Environment
 
-These startup variables are supported by the v0.9.0 executable downloads and
-current source. The v0.9.0 container image is pending; see
+Except where marked as current source after v0.9.0, these startup variables are
+supported by the v0.9.0 executable downloads and current source. The v0.9.0 container image is pending; see
 [installation](installation.md#container-images) before selecting an image.
 The older `0.6.0` image predates the new dashboard/worker startup settings and
 `GOMETER_CONFIG`. The current prefix is `GOMETER_*`; `GMETER_*` names are not aliases.
@@ -209,6 +212,7 @@ The older `0.6.0` image predates the new dashboard/worker startup settings and
 | `GOMETER_OIDC_CA` | Workspace oidc-check/serve | Optional additional PEM CA for Keycloak TLS |
 | `GOMETER_TEAM_LISTEN` | Workspace serve | Backend IP and port; default `127.0.0.1:8791` |
 | `GOMETER_TEAM_PUBLIC_ORIGIN` | Workspace serve | Exact browser-facing HTTPS origin |
+| `GOMETER_TEAM_QUEUE_CAPACITY` | Workspace serve | Current source after v0.9.0; `-queue-capacity`, maximum waiting submissions; default `0` disables new admissions |
 | `GOMETER_LOGIN_KEY` | Workspace serve | Base64-encoded 32-byte encryption key for pending logins; environment-only |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | Workload transport | Go's standard proxy environment behavior |
 

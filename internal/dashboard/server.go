@@ -603,8 +603,8 @@ func (s *Server) importRun(w http.ResponseWriter, r *http.Request) {
 	if p.IsJourney() {
 		workload = "journeys"
 	}
-	if result == nil || (result.SchemaVersion < 2 || result.SchemaVersion > 11) || result.Workload != workload || result.URL != run.Config.URL || result.Mode != run.Config.Mode || result.Insecure != run.Config.Insecure || result.StartedAt.IsZero() || result.PlannedLoadSeconds != p.LoadDuration.Seconds() || result.LoadSeconds < 0 || (p.LoadDuration > 0 && result.LoadSeconds > result.PlannedLoadSeconds) || result.TotalSeconds < result.LoadSeconds {
-		fail(w, 400, "Import a completed schema 2–11 run bundle exported with Run + timeline. Configuration and results must match.")
+	if result == nil || (result.SchemaVersion < 2 || result.SchemaVersion > 12) || result.Workload != workload || result.URL != run.Config.URL || result.Mode != run.Config.Mode || result.Insecure != run.Config.Insecure || result.StartedAt.IsZero() || result.PlannedLoadSeconds != p.LoadDuration.Seconds() || result.LoadSeconds < 0 || (p.LoadDuration > 0 && result.LoadSeconds > result.PlannedLoadSeconds) || result.TotalSeconds < result.LoadSeconds {
+		fail(w, 400, "Import a completed schema 2–12 run bundle exported with Run + timeline. Configuration and results must match.")
 		return
 	}
 	if err := result.ValidateIterations(p); err != nil {
@@ -626,6 +626,10 @@ func (s *Server) importRun(w http.ResponseWriter, r *http.Request) {
 	validCounts := func(s metrics.Counts) bool {
 		return s.Started >= 0 && s.Completed >= 0 && s.Succeeded >= 0 && s.Failed >= 0 && s.DroppedCapacity >= 0 && s.DroppedScheduler >= 0 && s.InFlight == 0 && s.Scheduled == s.Started+s.DroppedCapacity+s.DroppedScheduler && s.Started == s.Completed && s.Completed == s.Succeeded+s.Failed
 	}
+	if result.Setup != nil && !validCounts(result.Setup.Requests.Counts) {
+		fail(w, 400, "Setup counts are inconsistent.")
+		return
+	}
 	j := result.Journeys
 	if !validCounts(result.Counts) || (workload == "journeys" && !validCounts(metrics.Counts{Scheduled: j.Scheduled, Started: j.Started, Completed: j.Completed, Succeeded: j.Succeeded, Failed: j.Failed, DroppedCapacity: j.DroppedCapacity, DroppedScheduler: j.DroppedScheduler, InFlight: j.InFlight})) || len(run.Samples) > maxSamples || len(result.Phases) > 100 || len(result.Scenarios) > 20 {
 		fail(w, 400, "Run bundle has inconsistent counts or exceeds timeline limits.")
@@ -636,9 +640,25 @@ func (s *Server) importRun(w http.ResponseWriter, r *http.Request) {
 	var previousStopped int64
 	var previousTestStop bool
 	var previousDatasets []engine.DatasetResult
+	var previousSetup *engine.SetupResult
 	for _, sample := range run.Samples {
 		if sample.ElapsedSeconds < 0 || sample.ElapsedSeconds < previous || sample.ElapsedSeconds > result.TotalSeconds || sample.LoadSeconds < 0 || sample.LoadSeconds > result.LoadSeconds || len(sample.Workers) > config.MaxWorkers {
 			fail(w, 400, "Run bundle timeline is invalid.")
+			return
+		}
+		if stage := sample.Setup; stage != nil {
+			final := sample.ElapsedSeconds == result.TotalSeconds
+			if result.Setup == nil || stage.ValidateObservation(p, sample.ElapsedSeconds, final) != nil || stage.Seconds > result.Setup.Seconds || stage.Requests.Started > result.Setup.Requests.Started || stage.Requests.Completed > result.Setup.Requests.Completed || (stage.State != "completed" && (sample.Requests.Started != 0 || sample.Journeys.Started != 0 || sample.LoadSeconds != 0)) || (final && (stage.State != result.Setup.State || stage.Passed != result.Setup.Passed)) {
+				fail(w, 400, "Run bundle setup timeline is invalid.")
+				return
+			}
+			if previousSetup != nil && (stage.Seconds < previousSetup.Seconds || stage.Requests.Started < previousSetup.Requests.Started || stage.Requests.Completed < previousSetup.Requests.Completed || (previousSetup.Passed && !stage.Passed)) {
+				fail(w, 400, "Run bundle setup timeline regressed.")
+				return
+			}
+			previousSetup = stage
+		} else if p.Setup != nil && sample.ElapsedSeconds != 0 {
+			fail(w, 400, "Run bundle is missing setup observations.")
 			return
 		}
 		if sample.Telemetry != nil {
@@ -845,7 +865,7 @@ func (s *Server) execute(ctx context.Context, c config.Config, p config.Plan, id
 	onProgress := func(progress engine.Progress) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		appendSample(s.current, Sample{ElapsedSeconds: progress.WallElapsed.Seconds(), LoadSeconds: progress.Elapsed.Seconds(), Phase: progress.PhaseName, TargetRate: progress.TargetRate, Draining: progress.Draining, UserSchedule: progress.UserSchedule, FailurePolicy: progress.FailurePolicy, Datasets: progress.Datasets, Requests: progress.Snapshot, Journeys: progress.Journeys, Generator: progress.Generator, Workers: engine.WorkerPoints(progress.Workers, progress.Workload), Telemetry: progress.Telemetry})
+		appendSample(s.current, Sample{Setup: progress.Setup, ElapsedSeconds: progress.WallElapsed.Seconds(), LoadSeconds: progress.Elapsed.Seconds(), Phase: progress.PhaseName, TargetRate: progress.TargetRate, Draining: progress.Draining, UserSchedule: progress.UserSchedule, FailurePolicy: progress.FailurePolicy, Datasets: progress.Datasets, Requests: progress.Snapshot, Journeys: progress.Journeys, Generator: progress.Generator, Workers: engine.WorkerPoints(progress.Workers, progress.Workload), Telemetry: progress.Telemetry})
 	}
 	var result engine.Result
 	var err error
@@ -891,7 +911,7 @@ func (s *Server) execute(ctx context.Context, c config.Config, p config.Plan, id
 			value := result.Telemetry.Timeline[len(result.Telemetry.Timeline)-1]
 			targetPoint = &value
 		}
-		appendSample(run, Sample{ElapsedSeconds: result.TotalSeconds, LoadSeconds: result.LoadSeconds, Phase: phase.Name, TargetRate: phase.Rate, Draining: true, UserSchedule: result.UserSchedule, FailurePolicy: result.FailurePolicy, Datasets: result.Datasets, Requests: result.Snapshot, Journeys: result.Journeys, Generator: resources, Workers: points, Telemetry: targetPoint})
+		appendSample(run, Sample{Setup: result.Setup, ElapsedSeconds: result.TotalSeconds, LoadSeconds: result.LoadSeconds, Phase: phase.Name, TargetRate: phase.Rate, Draining: true, UserSchedule: result.UserSchedule, FailurePolicy: result.FailurePolicy, Datasets: result.Datasets, Requests: result.Snapshot, Journeys: result.Journeys, Generator: resources, Workers: points, Telemetry: targetPoint})
 	}
 	if err := s.store.write("runs", id, run); err != nil {
 		run.SaveError = "Final results could not be saved: " + err.Error() + ". Export this run before restarting."

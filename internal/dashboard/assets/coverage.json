@@ -36,8 +36,8 @@
       "id": "redirects",
       "name": "Redirect handling",
       "group": "Requests",
-      "status": "missing",
-      "detail": "Responses are returned without following redirects. Scoped redirect chains and per-hop metrics need implementation.",
+      "status": "partial",
+      "detail": "Opt-in local users-mode redirect chains share a deadline/body limit, strip cross-origin credentials and count extra hops separately. No per-hop latency report, rate/fleet support or JMeter sub-sample equivalence.",
       "stage": "1 \u00b7 HTTP",
       "source": "https://jmeter.apache.org/usermanual/build-web-test-plan.html",
       "evidence": "internal/engine/engine.go"
@@ -246,8 +246,8 @@
       "id": "setup",
       "name": "Setup, teardown and reusable fragments",
       "group": "Control flow",
-      "status": "missing",
-      "detail": "No setup/teardown groups, modules, includes, or reusable test fragments.",
+      "status": "partial",
+      "detail": "Bounded run-once HTTP setup with separate origin, immutable exports and measurements for personal local users. No teardown, modules, includes, shared team setup or reusable fragments.",
       "stage": "2 \u00b7 Controls",
       "source": "https://jmeter.apache.org/usermanual/build-test-plan.html",
       "evidence": "internal/config/scenario.go"
@@ -317,7 +317,7 @@
       "name": "CSV datasets and external files",
       "group": "Data",
       "status": "partial",
-      "detail": "Native UTF-8 CSV import, column mapping, shared/per-user rows and recycle/normal stop-user EOF in local users-mode journeys. Source is embedded in saved scenarios. No rate/fleet CSV allocation, JMX CSV conversion, headerless files, alternate encodings or file functions.",
+      "detail": "Native UTF-8 CSV import, column mapping, shared/per-user rows and recycle/normal stop-user EOF in local users-mode journeys. Source is embedded in saved scenarios. Guided JMX CSV attachment supports explicit variable names and headerless input. No rate/fleet allocation, alternate encodings or general file functions.",
       "stage": "1 \u00b7 HTTP",
       "source": "https://jmeter.apache.org/usermanual/component_reference.html#CSV_Data_Set_Config",
       "evidence": "internal/config/csv.go; internal/engine/dataset.go; docs/datasets.md"
@@ -547,7 +547,7 @@
       "name": "JMX plans, templates and migration",
       "group": "Authoring",
       "status": "partial",
-      "detail": "Guided JMeter 5.6.3 JMX review, limited duration-based HTTP conversion, property inputs, original source retention, and non-runnable migration drafts. Broader component mappings, JMX export, and cross-engine conformance remain open.",
+      "detail": "Guided JMeter 5.3/5.6.3 HTTP import, explicit CSV attachments, scalar token extraction, one setup export and bounded redirects with runtime review. Pinned local subset checks pass; broader component mappings, JMX export and full conformance remain open.",
       "stage": "4 \u00b7 Compatibility",
       "source": "https://jmeter.apache.org/usermanual/build-test-plan.html",
       "evidence": "internal/jmx; internal/dashboard/jmx.go; docs/jmx-import.md"

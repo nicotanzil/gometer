@@ -8,8 +8,10 @@ sign-in service are implemented. The
 personal dashboard still uses JSON storage. Team Tests metadata and secret-reference
 APIs and explicitly public shared-test authoring/copy/export are available;
 the [shared Tests editor](team-editor.md) and author-private recoverable drafts
-are available. Execution-time secret resolution, durable queue, executor and team
-Kubernetes manifests are pending. See [shared test documents](shared-tests.md)
+are available. Current source after v0.9.0 adds [durable submissions](team-queue.md)
+and a repository execution slot, with admission disabled until capacity is set.
+Execution-time secret resolution, the executor, Queue UI and team Kubernetes
+manifests are pending. See [shared test documents](shared-tests.md)
 for public-field classification and the unrestricted executor destination model.
 Setting a database URL does not switch `gometer ui` to team mode or import files.
 
@@ -29,7 +31,8 @@ flowchart LR
 
 The separate `workspace serve` command implements this browser sign-in flow and
 the authenticated team APIs.
-After sign-in it opens the shared Tests editor. The run queue is not enabled.
+After sign-in it opens the shared Tests editor. Current source has a submission
+API, but no Queue screen or executor; see [queue configuration](team-queue.md).
 GoMeter has no LDAP bind DN, directory URL or LDAP password setting. LDAP
 federation and directory authentication stay in Keycloak. Keycloak documents its
 [OIDC discovery and endpoints](https://www.keycloak.org/securing-apps/oidc-layers)
@@ -140,6 +143,7 @@ After migrating and explicitly initializing the workspace, configure:
 | --- | --- |
 | `GOMETER_WORKSPACE_ID` | Explicit initialized workspace ID |
 | `GOMETER_TEAM_LISTEN` | Backend IP and port; default `127.0.0.1:8791` |
+| `GOMETER_TEAM_QUEUE_CAPACITY` | Current source after v0.9.0; maximum waiting submissions; default `0` disables new admissions |
 | `GOMETER_TEAM_PUBLIC_ORIGIN` | Exact HTTPS origin used by the browser, without a path or trailing slash |
 | `GOMETER_LOGIN_KEY` | Base64-encoded 32 random bytes, shared by sign-in instances and injected as a secret |
 

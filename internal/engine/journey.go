@@ -102,6 +102,9 @@ func (r *runner) journey(parent context.Context, scheduled time.Time, phase, sel
 	scenario := r.plan.ScenarioPlans[selected]
 	stats := r.scenarioStats[selected]
 	values := make(map[string]string, len(scenario.Variables)+10)
+	for k, v := range r.setupValues {
+		values[k] = v
+	}
 	for k, v := range scenario.Variables {
 		values[k] = v
 	}
@@ -133,6 +136,9 @@ func (r *runner) journey(parent context.Context, scheduled time.Time, phase, sel
 	if category == "" && execution.failed {
 		category = "step_failed"
 	}
+	if category == "" && !execution.failed && r.captureValues != nil {
+		r.captureValues(values)
+	}
 	finish := time.Now()
 	sample := metrics.Sample{Error: category, Latency: finish.Sub(start), ScheduledLatency: finish.Sub(scheduled), StartDelay: start.Sub(scheduled)}
 	r.totalJourneys.Complete(sample)
@@ -162,6 +168,7 @@ func (r *runner) step(ctx context.Context, client *http.Client, step config.Step
 	}
 	var response *http.Response
 	var trace *requestTrace
+	var redirects *redirectObservation
 	var body bytes.Buffer
 	jar, _ := client.Jar.(*boundedJar)
 	var rejectedBefore int64
@@ -172,8 +179,9 @@ func (r *runner) step(ctx context.Context, client *http.Client, step config.Step
 		if r.plan.DiagnosticsEnabled() {
 			req, trace = traceRequest(req, start, r.total, r.phases[phase], collector)
 		}
-		response, err = client.Do(req)
+		response, redirects, err = r.doRequest(client, req, step.Redirects)
 		if response != nil {
+			responseErr := err
 			trace.headers(response.Proto)
 			sample.Status = response.StatusCode
 			var destination io.Writer = io.Discard
@@ -182,6 +190,9 @@ func (r *runner) step(ctx context.Context, client *http.Client, step config.Step
 			}
 			sample.Bytes, err = io.Copy(destination, io.LimitReader(response.Body, r.plan.MaxResponseBytes+1))
 			response.Body.Close()
+			if responseErr != nil {
+				err = responseErr
+			}
 			if sample.Bytes > r.plan.MaxResponseBytes {
 				sample.Error = "response_too_large"
 			} else if step.CaptureBody && sample.Bytes > correlation.MaxValueBytes {
@@ -191,6 +202,8 @@ func (r *runner) step(ctx context.Context, client *http.Client, step config.Step
 		if sample.Error == "" && err != nil {
 			var netErr net.Error
 			switch {
+			case errors.Is(err, errRedirectHopLimit):
+				sample.Error = "redirect_limit"
 			case errors.Is(err, context.Canceled):
 				sample.Error = "canceled"
 			case errors.Is(err, context.DeadlineExceeded):
@@ -200,6 +213,12 @@ func (r *runner) step(ctx context.Context, client *http.Client, step config.Step
 			default:
 				sample.Error = "transport"
 			}
+		}
+	}
+	if redirects != nil {
+		sample.Bytes = redirects.bytes
+		if redirects.exceeded {
+			sample.Error = "response_too_large"
 		}
 	}
 	networkEnd := time.Now()

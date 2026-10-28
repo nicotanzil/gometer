@@ -50,7 +50,8 @@ PostgreSQL holds memberships, sessions, audit events, shared definitions, refere
 metadata and author-private drafts. Shared documents bind empty fields to managed
 reference IDs and revisions. The authoring service never resolves secret values.
 The mounted-file reader is a separate building block for a future executor;
-there is no team-to-engine execution path or durable queue yet. See
+current source after v0.9.0 stores frozen submissions and a transactional slot,
+but has no team-to-engine execution path yet. See [queue boundaries](team-queue.md),
 [shared documents](shared-tests.md) and [team setup](team-workspace.md).
 
 ## Package responsibilities
@@ -70,7 +71,7 @@ there is no team-to-engine execution path or durable queue yet. See
 | `internal/dashboard/` | Embedded app, local HTTP API, saved scenarios, runs, imports, and comparisons |
 | `internal/team/` | OIDC browser session flow, authenticated team HTTP API and shared Tests editor |
 | `internal/identity/` | OIDC provider discovery, token verification and claim boundaries |
-| `internal/workspace/` | PostgreSQL migrations, membership/role checks, conditional revisions, drafts and audit |
+| `internal/workspace/` | PostgreSQL migrations, membership/role checks, conditional revisions, drafts, immutable submissions, FIFO claims and audit |
 | `internal/sharedtest/` | Public document schema and managed-reference binding validation |
 | `internal/secretfiles/` | Confined mounted-file reader; not wired into team execution |
 | `examples/` | Shared CLI examples and embedded dashboard starters |

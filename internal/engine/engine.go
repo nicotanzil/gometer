@@ -40,6 +40,8 @@ type PhaseResult struct {
 }
 
 type Result struct {
+	RedirectHops        int64                `json:"redirect_hops,omitempty"`
+	Setup               *SetupResult         `json:"setup,omitempty"`
 	SchemaVersion       int                  `json:"schema_version"`
 	Name                string               `json:"name"`
 	URL                 string               `json:"url"`
@@ -74,6 +76,7 @@ type Result struct {
 }
 
 type Progress struct {
+	Setup         *SetupResult
 	Elapsed       time.Duration
 	WallElapsed   time.Duration
 	PhaseIndex    int
@@ -93,13 +96,17 @@ type Progress struct {
 }
 
 type Options struct {
-	OnProgress func(Progress)
-	Shard      *Assignment
-	Capture    bool
-	Telemetry  telemetry.Options
+	captureValues func(map[string]string)
+	OnProgress    func(Progress)
+	Shard         *Assignment
+	Capture       bool
+	Telemetry     telemetry.Options
 }
 
 type runner struct {
+	redirectHops  atomic.Int64
+	setupValues   map[string]string
+	captureValues func(map[string]string)
 	plan          config.Plan
 	client        *http.Client
 	total         *metrics.Collector
@@ -127,10 +134,15 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 		return Result{}, fmt.Errorf("worker configurations must execute through the distributed coordinator")
 	}
 	if opts.Shard != nil {
+		if p.Setup != nil {
+			return Result{}, fmt.Errorf("setup cannot execute in a worker shard")
+		}
 		if err := opts.Shard.Validate(p); err != nil {
 			return Result{}, err
 		}
 	}
+	executionStart := time.Now()
+	var setup *SetupResult
 	var targetSampler *telemetry.Sampler
 	if p.TargetTelemetry != nil {
 		if opts.Shard != nil {
@@ -166,7 +178,8 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 	}
 	defer transport.CloseIdleConnections()
 	r := &runner{
-		plan: p, total: metrics.New(), totalJourneys: metrics.New(), shard: opts.Shard, capacity: limit,
+		captureValues: opts.captureValues,
+		plan:          p, total: metrics.New(), totalJourneys: metrics.New(), shard: opts.Shard, capacity: limit,
 		client: &http.Client{
 			Transport: transport, Timeout: p.RequestTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -188,6 +201,7 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 	if p.IsJourney() {
 		workload = "journeys"
 	}
+	setup, r.setupValues = r.executeSetup(ctx, opts)
 	start := time.Now()
 	if opts.Shard != nil {
 		// Convert the coordinated wall-clock timestamp to this process's
@@ -241,6 +255,10 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 					}
 					if opts.OnProgress != nil {
 						progress := Progress{Elapsed: elapsed, WallElapsed: wallElapsed, PhaseIndex: phaseIndex, PhaseName: p.Phases[phaseIndex].Name, TargetRate: p.Phases[phaseIndex].Rate, Draining: draining.Load() || (p.LoadDuration > 0 && wallElapsed >= p.UserStartupDelay+p.LoadDuration), UserSchedule: r.userSchedule(wallElapsed), FailurePolicy: r.failurePolicy(), Datasets: r.datasets(), Snapshot: r.total.Snapshot(elapsed), Journeys: journeyMetrics(r.totalJourneys.Snapshot(elapsed)), Workload: workload, Generator: resources}
+						if setup != nil {
+							progress.Setup = setup
+							progress.WallElapsed = time.Since(executionStart)
+						}
 						if targetSampler != nil {
 							progress.Telemetry = targetSampler.Live()
 						}
@@ -256,7 +274,9 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 		close(progressDone)
 	}
 	stopReason := "duration"
-	if p.Mode == "users" {
+	if setup != nil && !setup.Passed {
+		stopReason = "setup_failed"
+	} else if p.Mode == "users" {
 		stopReason = r.runUsers(workCtx, loadCtx, start)
 	} else {
 		r.runRate(ctx, loadCtx, start)
@@ -264,6 +284,9 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 	loadEnd := time.Now()
 	draining.Store(true)
 	loadElapsed := r.loadElapsed(loadEnd.Sub(start))
+	if setup != nil && !setup.Passed {
+		loadElapsed = 0
+	}
 	// Planned completion stops new arrivals but lets dispatched requests drain.
 	// Parent cancellation (e.g. Ctrl+C) also aborts requests in progress.
 	r.wg.Wait()
@@ -286,6 +309,8 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 		generator = &value
 	}
 	result := Result{
+		RedirectHops:  r.redirectHops.Load(),
+		Setup:         setup,
 		SchemaVersion: 3, Name: p.Name, URL: p.URL, Method: p.Method, Generator: generator, Assignment: opts.Shard,
 		Mode: p.Mode, Insecure: p.Insecure, ConcurrencyLimit: limit, StartedAt: start.UTC(),
 		Iterations:         p.Iterations,
@@ -325,6 +350,20 @@ func Run(ctx context.Context, c config.Config, opts Options) (Result, error) {
 	}
 	if result.UserSchedule != nil {
 		result.UserSchedule.Waiting = false
+	}
+	if setup != nil {
+		result.SchemaVersion = 12
+		result.StartedAt = executionStart.UTC()
+		result.TotalSeconds = time.Since(executionStart).Seconds()
+		if !setup.Passed {
+			result.StopReason = "setup_failed"
+			if result.Interrupted {
+				result.StopReason = "interrupted"
+			}
+		}
+	}
+	if p.HasRedirects() {
+		result.SchemaVersion = 12
 	}
 	var offset time.Duration
 	for i, phase := range p.Phases {
@@ -600,15 +639,26 @@ func (r *runner) request(ctx context.Context, scheduled time.Time, phase int) st
 		if r.plan.DiagnosticsEnabled() {
 			req, trace = traceRequest(req, start, r.total, r.phases[phase])
 		}
-		resp, err = r.client.Do(req)
+		var redirects *redirectObservation
+		resp, redirects, err = r.doRequest(r.client, req, r.plan.Redirects)
 		if resp != nil {
+			responseErr := err
 			trace.headers(resp.Proto)
 			s.Status = resp.StatusCode
 			// Bodies are streamed into io.Discard. The +1 detects oversized
 			// responses without buffering them or reading indefinitely.
 			s.Bytes, err = io.Copy(io.Discard, io.LimitReader(resp.Body, r.plan.MaxResponseBytes+1))
 			resp.Body.Close()
+			if responseErr != nil {
+				err = responseErr
+			}
 			if s.Bytes > r.plan.MaxResponseBytes {
+				s.Error = "response_too_large"
+			}
+		}
+		if redirects != nil {
+			s.Bytes = redirects.bytes
+			if redirects.exceeded {
 				s.Error = "response_too_large"
 			}
 		}
@@ -616,6 +666,8 @@ func (r *runner) request(ctx context.Context, scheduled time.Time, phase int) st
 	if s.Error == "" && err != nil {
 		var netErr net.Error
 		switch {
+		case errors.Is(err, errRedirectHopLimit):
+			s.Error = "redirect_limit"
 		case errors.Is(err, context.Canceled):
 			s.Error = "canceled"
 		case errors.Is(err, context.DeadlineExceeded):
@@ -662,10 +714,13 @@ func waitUntil(ctx context.Context, at time.Time) bool {
 }
 
 func (r *Result) evaluate(p config.Plan) {
-	completed := !r.Interrupted && (r.Distribution == nil || r.Distribution.Complete) && (r.FailurePolicy == nil || !r.FailurePolicy.TestStopped)
+	completed := !r.Interrupted && (r.Distribution == nil || r.Distribution.Complete) && (r.FailurePolicy == nil || !r.FailurePolicy.TestStopped) && (r.Setup == nil || r.Setup.Passed)
 	r.Checks = []Check{
 		{Name: "run_completed", Passed: completed, Actual: boolNumber(completed), Limit: 1, Unit: "boolean"},
 		{Name: "requests_completed", Passed: r.Completed > 0, Actual: float64(r.Completed), Limit: 1, Unit: "requests"},
+	}
+	if r.Setup != nil {
+		r.Checks = append(r.Checks, Check{Name: "setup_completed", Passed: r.Setup.Passed, Actual: boolNumber(r.Setup.Passed), Limit: 1, Unit: "boolean"})
 	}
 	if r.FailurePolicy != nil && r.FailurePolicy.Action == config.StopUser {
 		r.Checks = append(r.Checks, Check{Name: "users_stopped_on_error", Passed: r.FailurePolicy.UsersStopped == 0, Actual: float64(r.FailurePolicy.UsersStopped), Limit: 0, Unit: "users"})
@@ -711,6 +766,12 @@ func (r Result) Summary() string {
 		status = "FAIL"
 	}
 	summary := fmt.Sprintf("%s  %s\n%d completed requests · %.1f started req/s · %.2f%% request errors · %.2f%% arrivals dropped\nRequest latency: p50 %.2f ms · p95 %.2f ms · p99 %.2f ms\n", status, r.Name, r.Completed, r.StartedRPS, r.ErrorPercent, r.arrivalDropPercent(), r.Latency.P50MS, r.Latency.P95MS, r.Latency.P99MS)
+	if setup := r.Setup; setup != nil {
+		summary += fmt.Sprintf("Setup: %s · %.3fs · %d HTTP attempts · excluded from workload metrics\n", setup.State, setup.Seconds, setup.Requests.Completed)
+	}
+	if r.RedirectHops > 0 {
+		summary += fmt.Sprintf("Followed redirect hops: %d · HTTP attempts remain logical requests\n", r.RedirectHops)
+	}
 	if r.Iterations > 0 {
 		summary += fmt.Sprintf("%d users × %d iterations/user · stopped: %s · %.3fs load\n", r.ConcurrencyLimit, r.Iterations, r.StopReason, r.LoadSeconds)
 	}

@@ -225,3 +225,25 @@ observation; and requires failed work before a stop flag can become true.
 ## CSV dataset consumption
 
 Schema 11 adds one dataset observation per CSV scenario. `rows_assigned` counts admitted journeys, including failed journeys, and `users_exhausted` counts users that ended normally before their next journey because no row was available. Request loops reuse the assigned row. EOF probes create no request/journey sample or dropped arrival. `data_exhausted` can pass checks while completing fewer iterations than the upper limit; see [CSV semantics](datasets.md#results-and-limits). Schedule and failure metadata remain present when configured. Older runs retain their existing schemas.
+
+
+## Setup and redirects (schema 12)
+
+Local users-mode runs with setup or enabled redirects use schema 12. Older
+configurations keep their existing schema. `setup.requests` and `setup.seconds`
+are separate from every workload request/journey count, percentile, rate and
+threshold. `load_seconds` starts after successful setup and excludes setup time;
+`total_seconds` includes setup, startup, workload and draining. Failed or canceled
+setup admits no users and records zero workload load time. `setup_completed` is
+a mandatory check. Runtime exports are represented by names only. The user
+schedule chart keeps admission at zero during setup and offsets planned starts
+by the completed setup duration, matching its wall-time axis.
+
+`redirect_hops` counts extra transport attempts after the initial logical
+request, including an unsuccessful hop attempt. The request count remains one,
+its latency spans the whole chain, and status/assertions/extractions use the
+final response. Bytes count bodies actually consumed across intermediate and
+final responses; Go may close intermediate bodies without fully draining them.
+The response limit covers this combined consumption. Connection/write trace
+observations can include several hops; they are not per-hop latency samples.
+Setup has its own redirect-hop count. See the [configuration and limits](jmx-authenticated-csv.md).

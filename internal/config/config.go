@@ -29,6 +29,8 @@ type Stage struct {
 }
 
 type Config struct {
+	Redirects           *Redirects        `json:"redirects,omitempty"`
+	Setup               *Setup            `json:"setup,omitempty"`
 	Name                string            `json:"name"`
 	URL                 string            `json:"url"`
 	Method              string            `json:"method"`
@@ -69,6 +71,7 @@ type Phase struct {
 }
 
 type Plan struct {
+	SetupPlan *Plan `json:"-"`
 	Config
 	Phases           []Phase
 	LoadDuration     time.Duration
@@ -342,6 +345,15 @@ func (c Config) Validate() (Plan, error) {
 	}
 	if v := c.Thresholds.MinStartedRPS; v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0) {
 		return p, fmt.Errorf("thresholds.min_started_rps must be a finite nonnegative number")
+	}
+	if err := p.compileSetup(); err != nil {
+		return p, err
+	}
+	if p.Redirects, err = compileRedirects(p.Redirects); err != nil {
+		return p, err
+	}
+	if p.Redirects != nil && p.Redirects.Follow && (p.Mode != "users" || len(p.Workers) > 0) {
+		return p, fmt.Errorf("redirect following currently requires local users mode")
 	}
 	if err := p.compileScenarios(); err != nil {
 		return p, err

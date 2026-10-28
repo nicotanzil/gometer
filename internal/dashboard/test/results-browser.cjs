@@ -38,6 +38,8 @@ async function main() {
       await targetPage.locator('.sidebar [data-view="history"]').click();
       await targetPage.locator('#history tbody tr').filter({hasText:name}).getByRole('button',{name:'View',exact:true}).click();
       await targetPage.waitForFunction(expected=>document.querySelector('#run-status').textContent===expected,status);
+      // History loads chart data before the next animation-frame paint.
+      await targetPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     }
     async function start(config) {
       if(await page.locator('#navigation-open').isVisible())await page.locator('#navigation-open').click();
@@ -94,7 +96,9 @@ async function main() {
     if(process.env.GOMETER_RESULTS_FAILED_SCREENSHOT)await page.screenshot({path:process.env.GOMETER_RESULTS_FAILED_SCREENSHOT,fullPage:true});
     // A passing rate run provides an independent check of delivery and demand units.
     await start({...config,name:'Local API baseline',url:config.url.replace('/mixed','/work'),mode:'rate',rate:20,duration:'3s',vus:undefined,iterations:undefined,startup_delay:undefined,thresholds:{p95:'200ms',max_error_percent:0,max_drop_percent:0,min_started_rps:19}});
-    await page.waitForFunction(()=>document.querySelector('#run-title').textContent==='Local API baseline'&&document.querySelector('#run-status').textContent==='PASSED',null,{timeout:20000});
+    await page.waitForFunction(()=>document.querySelector('#run-title').textContent==='Local API baseline'&&['PASSED','FAILED','ERROR'].includes(document.querySelector('#run-status').textContent),null,{timeout:20000});
+    const baseline=await page.evaluate(()=>({status:current.status,checks:current.result?.checks}));
+    assert.equal(baseline.status,'passed',JSON.stringify(baseline));
     assert.equal(attempts,120);
     assert.match(await page.locator('#checks-summary').innerText(),/6 passed · 0 failed/);
     await page.locator('#traffic-chart').focus();await page.locator('#traffic-chart').press('End');

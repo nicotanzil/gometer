@@ -3,8 +3,8 @@
 [Documentation](README.md) · [Dashboard](dashboard.md) · [Coverage program](jmeter-parity.md)
 
 **Build → Import JMeter JMX** opens a guided review of an existing `.jmx` file.
-This first converter targets JMeter **5.6.3**, XML format **1.2**, and a limited
-set of HTTP plans. It converts eligible plans into native GoMeter journeys. It
+The converter accepts reviewed subsets of JMeter **5.3 and 5.6.3**, XML format
+**1.2**, and a limited set of HTTP plans. It converts eligible plans into native GoMeter journeys. It
 does not run JMeter or provide full JMX compatibility or round-trip export.
 
 ![JMX compatibility review, runtime policies, and editable property inputs](images/jmx-import.jpg)
@@ -16,6 +16,7 @@ does not run JMeter or provide full JMX compatibility or round-trip export.
    reading a local file. Its target is the local demo on port 8787.
 2. **Review compatibility.** Select a component to inspect its source path and
    mapping. Supply any required `__P` property values and press **Apply values**.
+   Attach each CSV explicitly and select UTF-8 when the source leaves encoding blank.
    Review and accept the GoMeter runtime policies. Acceptance does not remove
    component blockers.
 3. **Preview journey.** Eligible plans show the mapped flow canvas. Select nodes
@@ -34,9 +35,13 @@ Start the bundled demo with `./bin/gometer-demo` before running the sample.
 
 | Source feature | Mapping and limits |
 | --- | --- |
-| Standard Thread Group | Exactly one enabled group; finite outer iterations 1–1000000, or infinite iterations with scheduler duration 1–86400 seconds; optional duration with finite iterations (first limit wins); 1–100000 users; ramp and scheduler startup delay 0–86400 seconds; delayed thread creation off; **Continue**, **Start Next Thread Loop**, **Stop Thread**, **Stop Test**, or **Stop Test Now** on error; retained user state |
-| HTTP Request | One HTTP/HTTPS origin; explicit Follow Redirects off; keep-alive; default or HttpClient4 implementation; UTF-8; relative paths or literal absolute URLs |
-| Request content | Methods and paths, scoped headers, one raw body argument, constant encoded GET arguments; variable references in paths, headers and raw bodies |
+| Standard Thread Group | Exactly one enabled workload group, plus at most one supported setup group; finite outer iterations 1–1000000, or infinite iterations with scheduler duration 1–86400 seconds; optional duration with finite iterations (first limit wins); 1–100000 users; ramp and scheduler startup delay 0–86400 seconds; delayed thread creation off; **Continue**, **Start Next Thread Loop**, **Stop Thread**, **Stop Test**, or **Stop Test Now** on error; retained user state |
+| HTTP Request | One HTTP/HTTPS workload origin, with a separate setup origin; explicit Follow Redirects on or off; keep-alive; default or HttpClient4 implementation; UTF-8; relative paths or literal absolute URLs |
+| Request content | Methods and paths, scoped headers, one raw body argument, constant encoded GET arguments, static named POST forms; variable references in paths, headers and raw bodies |
+| Setup Thread Group | One user, one iteration, no scheduler, one token request and one or more declared exports; see the setup contract below |
+| CSV Data Set | One explicitly attached UTF-8 file directly inside the workload group; source header or explicit variable names, including headerless input; shared/group/per-user cursor and recycle/stop-user EOF |
+| JSON PostProcessor | One definite scalar property path such as `access_token` or `$.auth.token`, match 0 or 1; no wildcard, array, default or concatenation |
+| Property export/read | Exact `${__setProperty(accessToken, ${token})}` declaration after extraction, and `${__property(accessToken)}` reads; translated without executing BeanShell |
 | HTTP Request Defaults | Scoped scalar defaults flattened into requests; arguments on defaults are blocked |
 | Variables and properties | Static user-defined variables resolved in declaration order; `${name}` becomes `{{name}}` in request templates; literal `__P(name)` inputs and `__P(name,default)` defaults |
 | Simple Controller | Flattens its ordered children while retaining scoped settings |
@@ -48,10 +53,12 @@ Start the bundled demo with `./bin/gometer-demo` before running the sample.
 
 Unknown enabled components, properties, incompatible XML property types, and
 unsupported scopes block conversion. Among the current blockers are unbounded
-thread groups, multiple groups, delayed thread creation, unknown failure actions,
-CSV files, extractors, timers, If/While controllers, scripts, plugins, redirects,
-uploads, form encoding, custom HTTP timeouts, authentication managers, proxies,
-and cross-origin flows. Native GoMeter supports some related features, including
+thread groups, multiple workload groups, delayed thread creation, unknown failure actions,
+timers, If/While controllers, arbitrary scripts, plugins, Auto Redirects, uploads,
+dynamic named form parameters, broader JSONPath, custom HTTP timeouts,
+authentication managers, proxies, teardown and multiple workload origins.
+Setup remains local/personal only; shared Tests, team drafts/submissions, workers,
+rate mode and target telemetry reject it. Native GoMeter supports some related features, including
 branches, while loops and extraction; that does not imply a reviewed JMX mapping.
 
 The bounds above are validation limits, not demonstrated generator capacity.
@@ -85,8 +92,8 @@ using the current converter. To fix a source blocker, edit a copy in JMeter and
 choose the revised file; accepting the runtime review cannot bypass a blocker.
 
 Saved scenarios retain their original JMX and explicitly supplied property
-values. **Review original JMX** in the Scenario library opens that original
-conversion, which may differ from subsequent builder edits. Native configuration
+values and CSV attachments. Migration drafts also retain these attachments.
+**Review original JMX** in the Scenario library opens that original conversion, which may differ from subsequent builder edits. Native configuration
 JSON exports contain the converted configuration, not this source provenance.
 
 Records live in `<workspace>/migrations/` and `<workspace>/scenarios/`, under the
@@ -99,7 +106,9 @@ The parser rejects DTDs, external entities, namespaces, malformed component
 pairs, excessive structure, and multiple documents. It never opens referenced
 files, loads local JMeter properties, evaluates scripts, or contacts targets.
 Limits include 500 components, 20000 XML elements, XML depth 64, and 64 explicit
-properties. Server-side conversion reanalyzes the XML instead of trusting a
+properties. CSV attachments have a combined 1 MiB input limit; the normalized
+configuration must also fit 1 MiB, 10000 rows, 100 columns and 100000 cells.
+Server-side conversion reanalyzes the XML instead of trusting a
 client-supplied compatibility report or configuration.
 
 ## Compatibility evidence
@@ -109,7 +118,9 @@ draft persistence, source retention, owner-only files, API authorization, and
 rejection of forged runnable configurations. A counted local HTTP target checks
 methods, URLs, headers, payloads, loop request counts, and absence of implicit
 cookies. These checks do not establish equivalence with every JMeter plan;
-cross-engine conformance remains part of the [parity program](jmeter-parity.md).
+broader cross-engine conformance remains part of the [parity program](jmeter-parity.md).
+The authenticated CSV subset has pinned reference runs against both supported
+versions; see the [contract and evidence](jmx-authenticated-csv.md).
 
 Source semantics are grounded in Apache's [component reference](https://jmeter.apache.org/usermanual/component_reference.html)
 and [test-plan documentation](https://jmeter.apache.org/usermanual/test_plan.html).
@@ -168,3 +179,44 @@ Accepting runtime policies accepts that native conversion contract. See the
 Immediate stopping cancels GoMeter workload contexts and retains partial results;
 it cannot undo a server-side effect. Neither conversion has cross-engine timing
 or performance equivalence evidence.
+
+## Authenticated CSV imports
+
+The [sanitized fixture](../examples/jmx/authenticated-csv.jmx) authenticates once,
+extracts `access_token`, publishes `accessToken`, then shares it across workload
+users. Attach [headerless.csv](../examples/jmx/headerless.csv) in Review
+compatibility and explicitly choose UTF-8. Test Plan variables are shared initial
+values; stage-local variable declarations remain blocked. Setup uses its own
+headers and origin, with cookies disabled. A Cookie Manager spanning setup and
+workload cannot be flattened and remains blocked.
+
+Setup has a 30-second whole-stage deadline. A failed request, missing/non-scalar
+extraction, empty export or cancellation prevents workload admission. This differs
+from JMeter Continue, which the reference fixture observed sending `Bearer `
+after missing-token extraction. The runtime review explains this difference.
+There is no implicit refresh or retry. Runtime export values stay in memory for
+one run; saved results contain export names and separate setup measurements.
+Configured credentials and attached data still persist with the configuration.
+
+CSV conversion preserves row one when explicit names are supplied and
+`ignoreFirstLine=false`. Source quoting off preserves quotes as literal data;
+quoting on parses quoted records. Unequal rows, blank records, bare carriage returns, BOMs, unsupported encodings,
+custom sharing identifiers and EOF sentinel behavior remain blocked. See
+[CSV datasets](datasets.md) for native limits and allocation.
+
+Static named POST parameters follow the HttpClient4 form contract: duplicate
+names and order are retained, UTF-8 uses form encoding, already-encoded values
+are decoded and normalized, and named pairs have an equals separator.
+Unnamed parameters need raw body mode. Dynamic named parameters remain blocked;
+raw body templates retain their existing behavior. The converter does not
+silently apply Go query encoding to Java form bytes.
+
+Follow Redirects maps to at most 20 extra hops under one request timeout and one
+response-body consumption limit. GoMeter records one logical HTTP attempt and a
+separate hop count, whereas JMeter Follow Redirects can produce sub-samples.
+Redirects across origins remove Authorization, Proxy-Authorization, Cookie and
+Host overrides. Methods and body replay follow Go's standard 301/302/303 and
+307/308 rules. In the pinned JMeter fixtures, 307 POST was not followed; 308
+was left unfollowed in 5.3 and changed POST to GET in 5.6.3. Native 307/308
+replay the method and body. These differences appear in the runtime review.
+Loops end at the hop limit. Auto Redirects remains blocked.

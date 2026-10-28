@@ -5,7 +5,9 @@
 Status: local implementation, 25 October 2026. Sign in to the configured
 `gometer workspace serve` HTTPS origin to use this editor. The personal
 `gometer ui` dashboard remains independent. This milestone supports shared
-authoring; it does not provide team execution or a run queue yet.
+authoring; it does not provide team execution or a Queue screen yet. Current
+source after v0.9.0 adds a separate [durable submission API](team-queue.md),
+with no execution action added to this editor.
 
 ![Shared Tests editor with private drafts, managed references and a journey preview](images/team-tests.png)
 

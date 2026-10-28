@@ -96,3 +96,12 @@ path, and the Playwright/Chrome paths described in the
 The disposable PostgreSQL/OIDC/browser fixture checks authoring and private drafts
 before capture. It uses demonstration identities and public workload fields;
 no company LDAP, live workload secrets or team executor is involved.
+
+
+`jmx-authenticated-csv.png` was captured on 28 October 2026 with
+`internal/dashboard/test/jmx-browser.cjs` and `GOMETER_JMX_SCREENSHOT`.
+It shows one completed setup request and six workload journeys after the actual
+choose/attach/UTF-8/review/save flow. The verifier uses loopback targets, dummy
+credentials and a disposable personal workspace. Runtime token values are not
+shown or stored in the bundle. The screenshot establishes the personal result
+view only; it does not demonstrate team execution or a live target.

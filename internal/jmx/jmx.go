@@ -19,8 +19,9 @@ import (
 )
 
 type Options struct {
-	Properties    map[string]string `json:"properties,omitempty"`
-	AcceptRuntime bool              `json:"accept_runtime"`
+	Properties    map[string]string     `json:"properties,omitempty"`
+	AcceptRuntime bool                  `json:"accept_runtime"`
+	Attachments   map[string]Attachment `json:"attachments,omitempty"`
 }
 type Component struct {
 	ID      string   `json:"id"`
@@ -50,10 +51,15 @@ type Report struct {
 	MissingInputs int            `json:"missing_inputs"`
 	Components    []Component    `json:"components"`
 	Inputs        []Input        `json:"inputs"`
+	Files         []FileInput    `json:"files,omitempty"`
 	Preview       []Preview      `json:"preview"`
 	Config        *config.Config `json:"config,omitempty"`
 }
 type analyzer struct {
+	setups    []*tree
+	inSetup   bool
+	redirects bool
+	exports   map[string]string
 	report    Report
 	options   Options
 	cfg       config.Config
@@ -80,6 +86,9 @@ func Analyze(r io.Reader, options Options) (Report, error) {
 			return Report{}, fmt.Errorf("invalid property name or value length")
 		}
 	}
+	if err := validateAttachments(options.Attachments); err != nil {
+		return Report{}, err
+	}
 	n := 0
 	nodes, err := buildTree(root.children[0], "", &n)
 	if err != nil {
@@ -90,8 +99,8 @@ func Analyze(r io.Reader, options Options) (Report, error) {
 	}
 	a := &analyzer{report: Report{Version: 1, SourceVersion: root.attrs["jmeter"], Components: []Component{}, Inputs: []Input{}}, options: options, cfg: config.Defaults(), variables: map[string]string{}, inputs: map[string]Input{}, names: map[string]int{}}
 	a.cfg.Name = nodes[0].e.attrs["testname"]
-	if root.attrs["jmeter"] != "5.6.3" {
-		a.global("source-version", "JMeter version", "blocked", "The validated import baseline is JMeter 5.6.3. This plan declares a different or missing version; review and re-save it in that baseline before importing.")
+	if root.attrs["jmeter"] != "5.6.3" && root.attrs["jmeter"] != "5.3" {
+		a.global("source-version", "JMeter version", "blocked", "Validated import subsets cover JMeter 5.3 and 5.6.3. This plan declares an unvalidated or missing version; review and re-save it in a validated version before importing.")
 	}
 	if a.cfg.Name == "" {
 		a.cfg.Name = "Imported JMeter plan"
@@ -102,21 +111,43 @@ func Analyze(r io.Reader, options Options) (Report, error) {
 	a.cfg.Cookies = &cookies
 	a.inventory(nodes, "")
 	a.collectVariables(nodes, false)
+	a.prepareSetup(nodes[0])
 	if len(a.groups) != 1 {
-		a.global("thread-groups", "Thread groups", "blocked", "Exactly one enabled standard ThreadGroup is supported. Independent groups, setup, teardown, and plugin groups need engine support.")
+		a.global("thread-groups", "Thread groups", "blocked", "Exactly one enabled standard workload ThreadGroup is supported, with at most one bounded setup group. Independent workload, teardown and plugin groups remain unsupported.")
 	}
 	if len(a.groups) == 1 {
 		group := a.groups[0]
 		a.group(group)
 		scope := scope{defaults: map[string]string{}, headers: map[string]string{}}
 		scope = a.scope(nodes[0], scope)
-		a.cfg.Scenarios = []config.Scenario{{Name: a.unique(group.e.attrs["testname"]), Variables: a.variables, Steps: a.sequence(group, scope)}}
+		dataset := a.csv(group)
+		a.cfg.Scenarios = []config.Scenario{{Name: a.unique(group.e.attrs["testname"]), Variables: a.variables, Steps: a.sequence(group, scope), CSV: dataset}}
+	}
+	for id := range options.Attachments {
+		found := false
+		for _, file := range a.report.Files {
+			if file.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			a.global("attachment-id", "CSV attachment", "blocked", "Attachment does not match an enabled CSV component: "+id)
+		}
 	}
 	status := "review"
 	if options.AcceptRuntime {
 		status = "mapped"
 	}
 	a.global("runtime", "GoMeter runtime policies", status, "Review required: GoMeter uses a 5s total request timeout, 30s journey deadline, 10 MiB response limit, verified HTTPS, bounded loops and aggregates, and drains admitted journeys after the load window. GoMeter uses one absolute group clock and creates user work at scheduled starts; JVM thread allocation is not preserved. JMeter listeners are replaced by GoMeter reports. Connection implementations, default headers, cookie edge cases, and timing statistics can differ. This is conversion to GoMeter behavior, not a JMeter runtime emulator.")
+	if a.cfg.Setup != nil {
+		runtime := &a.report.Components[len(a.report.Components)-1]
+		runtime.Details = append(runtime.Details, "Setup runs once before the workload clock, with a 30s stage deadline and separate measurements. Failed setup or a missing/empty export prevents workload admission; JMeter Continue can instead proceed with an empty token. Runtime export values are not saved.")
+	}
+	if a.redirects {
+		runtime := &a.report.Components[len(a.report.Components)-1]
+		runtime.Details = append(runtime.Details, "Redirects use one logical attempt, at most 20 extra hops and one shared request deadline/body limit; cross-origin credentials and Host overrides are removed. Native 307/308 replay the method and body. JMeter can decline a 307 POST, leave a 308 unfollowed in 5.3, or change a 308 POST to GET in 5.6.3, so accepting this policy can change the traffic sent after those responses.")
+	}
 	if a.cfg.HasTestStopPolicy() {
 		policy := "Stop Test Now cancels native workload contexts, including active HTTP and journey pauses; partial results are retained and a mandatory check fails. It cannot roll back server-side effects."
 		if a.cfg.ErrorAction() == config.StopTest {
@@ -199,13 +230,13 @@ func (a *analyzer) inventory(nodes []*tree, parent string) {
 		if c := t.e.attrs["testclass"]; c != "" && c != t.e.kind {
 			a.issue(t, "blocked", "The testclass differs from the XML component type.")
 		}
-		container := parent == "ThreadGroup" || parent == "GenericController" || parent == "LoopController"
+		container := parent == "ThreadGroup" || parent == "SetupThreadGroup" || parent == "GenericController" || parent == "LoopController"
 		switch t.e.kind {
 		case "TestPlan":
 			if parent != "" {
 				a.issue(t, "blocked", "A TestPlan must be the document's top-level component.")
 			}
-		case "ThreadGroup":
+		case "ThreadGroup", "SetupThreadGroup":
 			if parent != "TestPlan" {
 				a.issue(t, "blocked", "Thread groups must be direct children of the TestPlan.")
 			}
@@ -219,15 +250,30 @@ func (a *analyzer) inventory(nodes []*tree, parent string) {
 			}
 		}
 		switch t.e.kind {
-		case "TestPlan", "ThreadGroup", "GenericController", "LoopController", "HTTPSamplerProxy", "ConfigTestElement", "HeaderManager", "Arguments", "CookieManager", "ResponseAssertion":
+		case "TestPlan", "ThreadGroup", "SetupThreadGroup", "GenericController", "LoopController", "HTTPSamplerProxy", "ConfigTestElement", "HeaderManager", "Arguments", "CookieManager", "ResponseAssertion":
 		case "ResultCollector":
 			a.report.Components[t.index].Status = "notice"
 			a.report.Components[t.index].Details = []string{"JMeter listener files and display settings are replaced by GoMeter reports; no JTL file is written. Review runtime policies."}
+		case "CSVDataSet":
+			if parent != "ThreadGroup" {
+				a.issue(t, "blocked", "CSV Data Set must be directly inside the supported workload Thread Group.")
+			}
+		case "JSONPostProcessor":
+			if parent != "HTTPSamplerProxy" {
+				a.issue(t, "blocked", "JSON extraction must be directly attached to its HTTP request.")
+			}
+		case "BeanShellPostProcessor":
+			if parent != "HTTPSamplerProxy" {
+				a.issue(t, "blocked", "Property export must be attached to the setup HTTP request.")
+			}
 		default:
 			a.issue(t, "blocked", "This component has no supported mapping. It is retained in the preview and migration draft; scripts and referenced files are never executed or opened.")
 		}
 		if t.e.kind == "ThreadGroup" {
 			a.groups = append(a.groups, t)
+		}
+		if t.e.kind == "SetupThreadGroup" {
+			a.setups = append(a.setups, t)
 		}
 		if t.e.kind == "TestPlan" {
 			if t.e.value("TestPlan.functional_mode") == "true" {
@@ -246,16 +292,19 @@ func (a *analyzer) inventory(nodes []*tree, parent string) {
 }
 
 var allowed = map[string]string{
-	"TestPlan":          "TestPlan.functional_mode TestPlan.serialize_threadgroups TestPlan.tearDown_on_shutdown TestPlan.user_defined_variables TestPlan.user_define_classpath Arguments.arguments Argument.name Argument.value Argument.metadata",
-	"ThreadGroup":       "ThreadGroup.on_sample_error ThreadGroup.num_threads ThreadGroup.ramp_time ThreadGroup.scheduler ThreadGroup.duration ThreadGroup.delay ThreadGroup.same_user_on_next_iteration ThreadGroup.delayedStart ThreadGroup.start_time ThreadGroup.end_time ThreadGroup.main_controller LoopController.continue_forever LoopController.loops",
-	"GenericController": "",
-	"LoopController":    "LoopController.continue_forever LoopController.loops",
-	"ConfigTestElement": "HTTPSampler.domain HTTPSampler.port HTTPSampler.protocol HTTPSampler.path HTTPSampler.method HTTPSampler.connect_timeout HTTPSampler.response_timeout HTTPSampler.contentEncoding HTTPSampler.concurrentPool HTTPSampler.implementation HTTPSampler.image_parser HTTPSampler.embedded_url_re HTTPSampler.proxyHost HTTPSampler.proxyPort HTTPSampler.proxyUser HTTPSampler.proxyPass HTTPSampler.sourceIp HTTPSampler.sourceType HTTPSampler.use_keepalive HTTPSampler.follow_redirects HTTPSampler.auto_redirects HTTPSampler.DO_MULTIPART_POST HTTPSampler.BROWSER_COMPATIBLE_MULTIPART HTTPsampler.Arguments Arguments.arguments HTTPArgument.always_encode HTTPArgument.use_equals HTTPArgument.content_type Argument.name Argument.value Argument.metadata HTTPsampler.Files",
-	"HTTPSamplerProxy":  "HTTPSampler.domain HTTPSampler.port HTTPSampler.protocol HTTPSampler.path HTTPSampler.method HTTPSampler.connect_timeout HTTPSampler.response_timeout HTTPSampler.contentEncoding HTTPSampler.concurrentPool HTTPSampler.implementation HTTPSampler.image_parser HTTPSampler.embedded_url_re HTTPSampler.proxyHost HTTPSampler.proxyPort HTTPSampler.proxyUser HTTPSampler.proxyPass HTTPSampler.sourceIp HTTPSampler.sourceType HTTPSampler.use_keepalive HTTPSampler.follow_redirects HTTPSampler.auto_redirects HTTPSampler.DO_MULTIPART_POST HTTPSampler.BROWSER_COMPATIBLE_MULTIPART HTTPSampler.postBodyRaw HTTPSampler.monitor HTTPsampler.Arguments Arguments.arguments HTTPArgument.always_encode HTTPArgument.use_equals HTTPArgument.content_type Argument.name Argument.value Argument.metadata HTTPsampler.Files",
-	"HeaderManager":     "HeaderManager.headers Header.name Header.value",
-	"Arguments":         "Arguments.arguments Argument.name Argument.value Argument.metadata",
-	"CookieManager":     "CookieManager.cookies CookieManager.clearEachIteration CookieManager.policy CookieManager.implementation CookieManager.controlledByThreadGroup",
-	"ResponseAssertion": "Asserion.test_strings Assertion.test_field Assertion.test_type Assertion.assume_success Assertion.scope Assertion.variable",
+	"TestPlan":               "TestPlan.functional_mode TestPlan.serialize_threadgroups TestPlan.tearDown_on_shutdown TestPlan.user_defined_variables TestPlan.user_define_classpath Arguments.arguments Argument.name Argument.value Argument.metadata",
+	"ThreadGroup":            "ThreadGroup.on_sample_error ThreadGroup.num_threads ThreadGroup.ramp_time ThreadGroup.scheduler ThreadGroup.duration ThreadGroup.delay ThreadGroup.same_user_on_next_iteration ThreadGroup.delayedStart ThreadGroup.start_time ThreadGroup.end_time ThreadGroup.main_controller LoopController.continue_forever LoopController.loops",
+	"GenericController":      "",
+	"LoopController":         "LoopController.continue_forever LoopController.loops",
+	"ConfigTestElement":      "HTTPSampler.domain HTTPSampler.port HTTPSampler.protocol HTTPSampler.path HTTPSampler.method HTTPSampler.connect_timeout HTTPSampler.response_timeout HTTPSampler.contentEncoding HTTPSampler.concurrentPool HTTPSampler.implementation HTTPSampler.image_parser HTTPSampler.embedded_url_re HTTPSampler.proxyHost HTTPSampler.proxyPort HTTPSampler.proxyUser HTTPSampler.proxyPass HTTPSampler.sourceIp HTTPSampler.sourceType HTTPSampler.use_keepalive HTTPSampler.follow_redirects HTTPSampler.auto_redirects HTTPSampler.DO_MULTIPART_POST HTTPSampler.BROWSER_COMPATIBLE_MULTIPART HTTPsampler.Arguments Arguments.arguments HTTPArgument.always_encode HTTPArgument.use_equals HTTPArgument.content_type Argument.name Argument.value Argument.metadata HTTPsampler.Files",
+	"HTTPSamplerProxy":       "HTTPSampler.domain HTTPSampler.port HTTPSampler.protocol HTTPSampler.path HTTPSampler.method HTTPSampler.connect_timeout HTTPSampler.response_timeout HTTPSampler.contentEncoding HTTPSampler.concurrentPool HTTPSampler.implementation HTTPSampler.image_parser HTTPSampler.embedded_url_re HTTPSampler.proxyHost HTTPSampler.proxyPort HTTPSampler.proxyUser HTTPSampler.proxyPass HTTPSampler.sourceIp HTTPSampler.sourceType HTTPSampler.use_keepalive HTTPSampler.follow_redirects HTTPSampler.auto_redirects HTTPSampler.DO_MULTIPART_POST HTTPSampler.BROWSER_COMPATIBLE_MULTIPART HTTPSampler.postBodyRaw HTTPSampler.monitor HTTPsampler.Arguments Arguments.arguments HTTPArgument.always_encode HTTPArgument.use_equals HTTPArgument.content_type Argument.name Argument.value Argument.metadata HTTPsampler.Files",
+	"HeaderManager":          "HeaderManager.headers Header.name Header.value",
+	"Arguments":              "Arguments.arguments Argument.name Argument.value Argument.metadata",
+	"CSVDataSet":             "filename fileEncoding variableNames ignoreFirstLine delimiter quotedData recycle stopThread shareMode",
+	"JSONPostProcessor":      "JSONPostProcessor.referenceNames JSONPostProcessor.jsonPathExprs JSONPostProcessor.match_numbers JSONPostProcessor.defaultValues JSONPostProcessor.compute_concat",
+	"BeanShellPostProcessor": "filename parameters resetInterpreter script",
+	"CookieManager":          "CookieManager.cookies CookieManager.clearEachIteration CookieManager.policy CookieManager.implementation CookieManager.controlledByThreadGroup",
+	"ResponseAssertion":      "Asserion.test_strings Assertion.test_field Assertion.test_type Assertion.assume_success Assertion.scope Assertion.variable",
 }
 
 func (a *analyzer) checkProperties(t *tree) {
@@ -356,6 +405,13 @@ func (a *analyzer) resolve(t *tree, s string, vars bool) string {
 	}
 	result := reference.ReplaceAllStringFunc(s, func(match string) string {
 		name := match[2 : len(match)-1]
+		if binding := readProperty.FindStringSubmatch(name); binding != nil {
+			if _, ok := a.exports[binding[1]]; ok && !a.inSetup {
+				return "{{" + binding[1] + "}}"
+			}
+			a.issue(t, "blocked", "Property lookup requires a declared setup export: "+binding[1])
+			return "gometer-unknown-property"
+		}
 		if p := property.FindStringSubmatch(name); p != nil {
 			value, supplied := a.options.Properties[p[1]]
 			if !supplied && strings.Contains(name, ",") {
@@ -682,7 +738,7 @@ func (a *analyzer) sequence(parent *tree, in scope) []config.Step {
 	return steps
 }
 func (a *analyzer) httpOptions(t *tree, p map[string]string) {
-	for _, name := range []string{"HTTPSampler.follow_redirects", "HTTPSampler.auto_redirects", "HTTPSampler.image_parser", "HTTPSampler.DO_MULTIPART_POST", "HTTPSampler.BROWSER_COMPATIBLE_MULTIPART", "HTTPSampler.monitor"} {
+	for _, name := range []string{"HTTPSampler.auto_redirects", "HTTPSampler.image_parser", "HTTPSampler.DO_MULTIPART_POST", "HTTPSampler.BROWSER_COMPATIBLE_MULTIPART", "HTTPSampler.monitor"} {
 		if p[name] == "true" {
 			a.issue(t, "blocked", name+" is not supported.")
 		}
@@ -720,13 +776,18 @@ func (a *analyzer) request(t *tree, in scope) config.Step {
 	}
 	a.httpOptions(t, p)
 	if p["HTTPSampler.follow_redirects"] == "" {
-		a.issue(t, "blocked", "Set Follow Redirects explicitly to false; implicit redirect behavior cannot be assumed.")
+		a.issue(t, "blocked", "Set Follow Redirects explicitly to true or false; implicit redirect behavior cannot be assumed.")
 	}
 	method := strings.ToUpper(p["HTTPSampler.method"])
 	if method == "" {
 		method = "GET"
 	}
 	step := config.Step{Name: a.unique(t.e.attrs["testname"]), Method: method, Headers: clone(s.headers)}
+	if p["HTTPSampler.follow_redirects"] == "true" {
+		a.redirects = true
+		step.Redirects = &config.Redirects{Follow: true, MaxHops: 20}
+		a.issue(t, "mapped", "Follows at most 20 redirect hops within one request deadline and body limit. GoMeter keeps one logical HTTP attempt and reports hop attempts separately; Authorization, Cookie and Host overrides are not forwarded across origins. Native 307/308 redirects replay the method and body; JMeter can decline a 307 POST, leave a 308 unfollowed in 5.3, or change a 308 POST to GET in 5.6.3. Accept runtime policies to review these method, accounting and credential-scope differences.")
+	}
 	// JMeter considers 200–399 successful even when following redirects is off.
 	for status := 200; status < 400; status++ {
 		step.SuccessStatuses = append(step.SuccessStatuses, status)
@@ -773,6 +834,9 @@ func (a *analyzer) request(t *tree, in scope) config.Step {
 		a.issue(t, "blocked", "Request URL: "+err.Error())
 	}
 	origin := &url.URL{Scheme: target.Scheme, Host: target.Host}
+	if host := step.Headers["Host"]; host != "" && !strings.Contains(host, ":") && !strings.Contains(host, "{{") && target.Port() != "" && target.Port() != map[string]string{"http": "80", "https": "443"}[target.Scheme] {
+		step.Headers["Host"] = net.JoinHostPort(host, target.Port())
+	}
 	if a.base == nil {
 		a.base = origin
 	} else if _, err = config.ResolveStepURL(a.base, target.String()); err != nil {
@@ -794,6 +858,29 @@ func (a *analyzer) request(t *tree, in scope) config.Step {
 				step.Body += a.resolve(t, value, false)
 				continue
 			}
+			if method == "POST" {
+				if strings.Contains(name, "${") || strings.Contains(value, "${") {
+					a.issue(t, "blocked", "Dynamic URL-encoded form arguments need an explicit encoding mapping.")
+					continue
+				}
+				if name == "" {
+					a.issue(t, "blocked", "Unnamed POST parameters require explicit raw body mode.")
+					continue
+				}
+				if arg.value("HTTPArgument.always_encode") == "false" {
+					var nameErr, valueErr error
+					name, nameErr = url.QueryUnescape(name)
+					value, valueErr = url.QueryUnescape(value)
+					if nameErr != nil || valueErr != nil {
+						a.issue(t, "blocked", "Already encoded form arguments must contain valid percent escapes.")
+						continue
+					}
+				}
+				// HttpClient4 normalizes already-encoded values and always writes
+				// '=' for named POST parameters, regardless of use_equals metadata.
+				query = append(query, formEscape(name)+"="+formEscape(value))
+				continue
+			}
 			if method != "GET" {
 				a.issue(t, "blocked", "Named form/body arguments need a supported mapping. Raw body mode and GET parameters are supported.")
 				continue
@@ -807,13 +894,28 @@ func (a *analyzer) request(t *tree, in scope) config.Step {
 			query = append(query, url.QueryEscape(name)+"="+url.QueryEscape(value))
 		}
 		if len(query) > 0 {
-			separator := "?"
-			if strings.Contains(step.URL, "?") {
-				separator = "&"
+			if method == "POST" {
+				contentType := step.Headers["Content-Type"]
+				if contentType != "" && !strings.HasPrefix(strings.ToLower(contentType), "application/x-www-form-urlencoded") {
+					a.issue(t, "blocked", "Named POST arguments require application/x-www-form-urlencoded content.")
+				}
+				if step.Headers == nil {
+					step.Headers = map[string]string{}
+				}
+				if contentType == "" {
+					step.Headers["Content-Type"] = "application/x-www-form-urlencoded"
+				}
+				step.Body = strings.Join(query, "&")
+			} else {
+				separator := "?"
+				if strings.Contains(step.URL, "?") {
+					separator = "&"
+				}
+				step.URL += separator + strings.Join(query, "&")
 			}
-			step.URL += separator + strings.Join(query, "&")
 		}
 	}
+	a.extractors(t, &step)
 	for _, assertion := range s.assertions {
 		a.assertion(assertion, &step)
 	}

@@ -8,6 +8,12 @@ import (
 
 // ValidateIterations checks the stopping contract without trusting imported totals.
 func (r Result) ValidateIterations(p config.Plan) error {
+	if r.RedirectHops < 0 || r.RedirectHops > r.Started*20 || (!p.HasRedirects() && r.RedirectHops != 0) {
+		return fmt.Errorf("invalid redirect hop count")
+	}
+	if err := r.validateSetup(p); err != nil {
+		return err
+	}
 	if err := r.validateDatasets(p); err != nil {
 		return err
 	}
@@ -17,8 +23,14 @@ func (r Result) ValidateIterations(p config.Plan) error {
 	if err := r.validateUserSchedule(p); err != nil {
 		return err
 	}
-	if r.Iterations != p.Iterations || (p.Iterations > 0 && (r.SchemaVersion < 7 || r.SchemaVersion > 11)) || (r.SchemaVersion == 7 && p.Iterations == 0) {
+	if r.Iterations != p.Iterations || (p.Iterations > 0 && (r.SchemaVersion < 7 || r.SchemaVersion > 12)) || (r.SchemaVersion == 7 && p.Iterations == 0) {
 		return fmt.Errorf("iteration settings or schema disagree")
+	}
+	if r.Setup != nil && !r.Setup.Passed {
+		if r.ConcurrencyLimit != p.VUs {
+			return fmt.Errorf("user count disagrees with setup configuration")
+		}
+		return nil
 	}
 	if p.Iterations == 0 && !p.HasUserSchedule() && !p.HasFailurePolicy() && !p.HasCSV() {
 		if r.StopReason != "" {

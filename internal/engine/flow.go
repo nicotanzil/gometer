@@ -16,8 +16,8 @@ func (r Result) ValidateFlow(p config.Plan) error {
 	if !p.HasControlFlow() && r.SchemaVersion != 6 {
 		return nil
 	}
-	if (r.SchemaVersion < 6 || r.SchemaVersion > 11) || len(r.Scenarios) != len(p.ScenarioPlans) {
-		return fmt.Errorf("control flows require schema 6–10 with matching journeys")
+	if (r.SchemaVersion < 6 || r.SchemaVersion > 12) || len(r.Scenarios) != len(p.ScenarioPlans) {
+		return fmt.Errorf("control flows require schema 6–12 with matching journeys")
 	}
 	var requests, journeys int64
 	for i, s := range r.Scenarios {

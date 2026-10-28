@@ -45,6 +45,11 @@ func Parse(raw []byte) (Document, config.Config, error) {
 	if err != nil {
 		return Document{}, config.Config{}, ErrInvalid
 	}
+	// Native setup has its own request tree and credentials. Team secret paths
+	// and execution must explicitly support it before it can be shared or queued.
+	if c.Setup != nil {
+		return Document{}, config.Config{}, ErrInvalid
+	}
 	if _, err = c.Validate(); err != nil {
 		return Document{}, config.Config{}, ErrInvalid
 	}

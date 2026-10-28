@@ -29,9 +29,10 @@ const sessionCookie = "__Host-gometer-session"
 const CallbackPath = "/auth/callback"
 
 type Options struct {
-	Origin      string
-	WorkspaceID string
-	LoginKey    []byte
+	Origin        string
+	WorkspaceID   string
+	LoginKey      []byte
+	QueueCapacity int
 }
 type Server struct {
 	db                        *workspace.Database
@@ -39,14 +40,18 @@ type Server struct {
 	origin, host, workspaceID string
 	loginKey                  []byte
 	exchanges                 chan struct{}
+	queueCapacity             int
 }
 
 func New(db *workspace.Database, provider *identity.Provider, opts Options) (*Server, error) {
+	if opts.QueueCapacity < 0 || int64(opts.QueueCapacity) > 2147483647 {
+		return nil, fmt.Errorf("queue capacity must be zero (disabled) or a positive 32-bit integer")
+	}
 	u, err := url.Parse(opts.Origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(opts.Origin, "#") || !workspace.ValidID(opts.WorkspaceID) || len(opts.LoginKey) != 32 || db == nil || provider == nil || provider.RedirectURI() != opts.Origin+CallbackPath {
 		return nil, fmt.Errorf("team sign-in requires an exact HTTPS origin, workspace ID and 32-byte login key")
 	}
-	return &Server{db: db, provider: provider, origin: opts.Origin, host: u.Host, workspaceID: opts.WorkspaceID, loginKey: append([]byte(nil), opts.LoginKey...), exchanges: make(chan struct{}, 16)}, nil
+	return &Server{db: db, provider: provider, origin: opts.Origin, host: u.Host, workspaceID: opts.WorkspaceID, loginKey: append([]byte(nil), opts.LoginKey...), exchanges: make(chan struct{}, 16), queueCapacity: opts.QueueCapacity}, nil
 }
 
 // Serve requires TLS termination at the configured origin. Forwarded headers do
@@ -77,6 +82,11 @@ func Serve(ctx context.Context, address string, s *Server, output io.Writer) err
 		}
 	}()
 	fmt.Fprintf(output, "GoMeter team workspace: %s\nTeam listener: %s\nTLS ingress is required. Team Tests editing is enabled; execution is not available.\n", s.origin, listener.Addr())
+	if s.queueCapacity == 0 {
+		fmt.Fprintln(output, "New submissions are disabled; configure GOMETER_TEAM_QUEUE_CAPACITY to admit queued work.")
+	} else {
+		fmt.Fprintf(output, "Submission capacity: %d waiting. No team executor is enabled.\n", s.queueCapacity)
+	}
 	err = server.Serve(listener)
 	close(stopped)
 	<-shutdownDone

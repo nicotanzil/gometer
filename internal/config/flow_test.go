@@ -37,6 +37,7 @@ func TestInvalidFlowsAreRejected(t *testing.T) {
 	body := []Step{{Name: "Request", URL: "/"}}
 	tests := []Step{
 		{URL: "/", If: &Branch{Then: body}},
+		{Redirects: &Redirects{Follow: true}, Loop: &Loop{Count: ptr(1), Steps: body}},
 		{If: &Branch{Then: body}, Loop: &Loop{Count: ptr(1), Steps: body}},
 		{Loop: &Loop{Count: ptr(0), Steps: body}},
 		{Loop: &Loop{Count: ptr(1001), Steps: body}},

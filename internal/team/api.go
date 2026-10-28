@@ -16,14 +16,15 @@ import (
 	"gometer/internal/workspace"
 )
 
-// api exposes explicitly shared documents and metadata only. Personal raw
-// configuration and execution endpoints are never mounted on this service.
+// api exposes shared documents, private drafts and durable submission intent.
+// Personal raw configuration and execution endpoints are never mounted.
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	tests := path == "/api/tests" || strings.HasPrefix(path, "/api/tests/")
 	secrets := path == "/api/secret-references" || strings.HasPrefix(path, "/api/secret-references/")
 	drafts := path == "/api/drafts" || strings.HasPrefix(path, "/api/drafts/")
-	if !tests && !secrets && !drafts {
+	submissions := path == "/api/submissions" || strings.HasPrefix(path, "/api/submissions/")
+	if !tests && !secrets && !drafts && !submissions {
 		http.NotFound(w, r)
 		return
 	}
@@ -42,7 +43,9 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		apiFailure(w, http.StatusForbidden, "Request could not be verified.")
 		return
 	}
-	if tests {
+	if submissions {
+		s.submissions(w, r, session.Member.ID)
+	} else if tests {
 		s.sharedTests(w, r, session.Member.ID)
 	} else if drafts {
 		s.drafts(w, r, session.Member.ID)
@@ -197,6 +200,8 @@ func (s *Server) secrets(w http.ResponseWriter, r *http.Request, actorID string)
 }
 func repositoryFailure(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, workspace.ErrSubmissionInvalid):
+		apiFailure(w, 400, "Invalid submission. Supply a saved test revision and a 1–128 character ASCII letter/digit/underscore/hyphen idempotency key.")
 	case errors.Is(err, sharedtest.ErrInvalid):
 		apiFailure(w, 400, "Invalid shared test. Use public_config and secret references with empty destination fields.")
 	case errors.Is(err, workspace.ErrDraftLimit):

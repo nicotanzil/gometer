@@ -53,7 +53,10 @@ planned; do not infer support from the control-plane CA flags.
 
 The separate `workspace serve` service implements Keycloak-compatible browser
 sign-in, durable hashed sessions, shared Tests editing, author-private drafts
-and CSRF-protected mutations and local logout. It does not
+and CSRF-protected mutations and local logout. Current source after v0.9.0 also
+stores frozen submissions when an operator explicitly configures queue capacity.
+Admission does not execute workloads or resolve secrets; repository slot claims
+are not exposed as HTTP endpoints. See [queue boundaries](docs/team-queue.md). It does not
 serve personal dashboard routes or turn that dashboard into a team service.
 Do not expose existing raw-configuration or download endpoints to teammates on
 the assumption that repository role checks protect those endpoints.

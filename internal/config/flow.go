@@ -178,7 +178,7 @@ func (f *flowCompiler) sequence(steps []Step, known map[string]bool, path string
 		n := FlowNode{Kind: "request", Request: len(f.scenario.Steps), Control: -1}
 		nodeCost := 1
 		if s.If != nil || s.Loop != nil {
-			if (s.If != nil && s.Loop != nil) || s.URL != "" || s.Method != "" || s.Body != "" || s.Pause != "" || len(s.Headers) > 0 || len(s.Extract) > 0 || len(s.Assertions) > 0 || len(s.SuccessStatuses) > 0 {
+			if (s.If != nil && s.Loop != nil) || s.Redirects != nil || s.URL != "" || s.Method != "" || s.Body != "" || s.Pause != "" || len(s.Headers) > 0 || len(s.Extract) > 0 || len(s.Assertions) > 0 || len(s.SuccessStatuses) > 0 {
 				return nil, nil, 0, fmt.Errorf("%s: use exactly one HTTP request, if, or loop per node", p)
 			}
 			n.Control = len(f.scenario.Controls)

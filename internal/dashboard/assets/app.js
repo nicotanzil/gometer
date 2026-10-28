@@ -9,7 +9,7 @@ const fmt = (value, digits = 1) => Number(value || 0).toLocaleString(undefined, 
 const count = value => Number(value || 0).toLocaleString();
 const errorActions = {next_iteration:'Start next iteration',continue:'Continue journey',stop_user:'Stop this user',stop_test:'Stop test gracefully',stop_test_now:'Stop test immediately'};
 const errorHelp = {next_iteration:'Skip the remaining journey steps, then start the next iteration.',continue:'Attempt later steps and loop iterations. Failed requests and journeys still count as errors. Failed verification publishes no extracted values.',stop_user:'Skip the remaining journey and stop this user’s future iterations. Other users continue. Any user stopped on error fails the run.',stop_test:'End the failing journey and stop new users and iterations. Other admitted journeys finish under their deadlines. The test fails.',stop_test_now:'Cancel active requests, journey pauses, and pending user starts. Keep partial results and fail the test.'};
-const stopReasons = {iterations:'iterations completed',duration:'duration reached',interrupted:'interrupted',users_stopped:'users stopped after errors',test_stopped:'test stopped gracefully after error',test_stopped_now:'test stopped immediately after error',data_exhausted:'CSV data exhausted'};
+const stopReasons = {iterations:'iterations completed',duration:'duration reached',interrupted:'interrupted',users_stopped:'users stopped after errors',test_stopped:'test stopped gracefully after error',test_stopped_now:'test stopped immediately after error',data_exhausted:'CSV data exhausted',setup_failed:'setup failed before workload'};
 const active = run => run && ['running', 'stopping'].includes(run.status);
 const node = (tag, text, className) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (className) e.className = className; return e; };
 const builderGrid = $('builder-settings'), editorPanel = builderGrid.querySelector('.editor-panel');
@@ -728,32 +728,35 @@ function drawCharts() {
   drawChart('latency-chart', [{name:'p50', unit:'ms', points:v.p50, color:colors.blue}, {name:'p95', unit:'ms', points:v.p95, color:colors.teal}, {name:'p99', unit:'ms', points:v.p99, color:colors.amber, dashed:true}], end, null, start);
   drawChart('errors-chart', [{name:'Request errors', unit:'%', points:v.errors, color:colors.red}, {name:'Missed arrivals', unit:'%', points:v.drops, color:colors.amber}], end, 100, start);
   const phases = current.config.stages?.length ? current.config.stages : [{name: current.config.name, duration: current.config.duration, rate: current.config.rate}];
-  let offset = 0, phasePoints = [];
+  const setup = current.result?.setup || current.samples.at(-1)?.setup;
+  const waitingForSetup = !!current.config.setup && !setup?.passed;
+  const setupOffset = setup?.passed ? setup.seconds : 0;
+  let offset = setupOffset, phasePoints = current.config.setup ? [[0,0]] : [];
   $('phase-list').replaceChildren(...phases.map(p => {
     const d = p.duration ? duration(p.duration) : end, target = current.config.mode === 'rate' ? (p.rate || 0) : current.config.vus;
-    phasePoints.push([offset, target], [offset + d, target]);
+    phasePoints.push([offset, waitingForSetup ? 0 : target], [offset + d, waitingForSetup ? 0 : target]);
     offset += d; return node('span', `${p.name || 'Phase'} · ${current.config.mode === 'rate' ? (p.rate || 0) + '/s' : current.config.vus + ' users'} · ${current.config.iterations ? count(current.config.iterations) + ' iterations/user' + (p.duration ? ' or ' + p.duration : '') : p.duration}`);
   }));
   const userSchedule = current.result?.user_schedule || current.samples.at(-1)?.user_schedule;
   if (userSchedule) {
-    const delay = userSchedule.planned_startup_seconds, ramp = userSchedule.ramp_up_seconds, users = current.config.vus;
+    const delay = setupOffset + userSchedule.planned_startup_seconds, ramp = userSchedule.ramp_up_seconds, users = current.config.vus;
     const lastStart = delay + ramp*(users-1)/users;
     const horizon = current.planned_seconds ? delay + current.planned_seconds : Math.max(end,lastStart);
     const plannedUsers = [[0,0]], points = Math.min(users,200);
-    if (!ramp) plannedUsers.push([delay,users]);
-    else for (let i=0;i<points;i++) {
+    if (!waitingForSetup && !ramp) plannedUsers.push([delay,users]);
+    else if (!waitingForSetup) for (let i=0;i<points;i++) {
       const index = points === 1 ? 0 : Math.floor(i*(users-1)/(points-1)), due = delay + ramp*index/users;
       if (due >= horizon && current.planned_seconds) break;
       plannedUsers.push([due,index+1]);
     }
     plannedUsers.push([Math.max(horizon,end),plannedUsers.at(-1)[1]]);
     const observed = current.samples.map(s=>[s.elapsed_seconds,s.user_schedule?.users.active ?? null]);
-    $('phase-list').replaceChildren(node('span',`Planned user starts (gray) · observed active users (blue, sampled) · ${fmt(delay)}s startup · ${fmt(ramp)}s ramp${users>200?' · plan simplified to 200 points':''}`));
+    $('phase-list').replaceChildren(node('span',`Planned user starts (gray) · observed active users (blue, sampled) · ${current.config.setup ? (waitingForSetup ? 'Setup must succeed before admission · ' : fmt(setupOffset)+'s setup · ') : ''}${fmt(userSchedule.planned_startup_seconds)}s startup · ${fmt(ramp)}s ramp${users>200?' · plan simplified to 200 points':''}`));
     $('phase-chart').setAttribute('aria-label','Planned user starts and sampled active users over wall time');
     drawChart('phase-chart', [{name:'Planned user starts',unit:'users',points:plannedUsers,color:colors.gray,dashed:true,step:true},{name:'Observed active users',unit:'users',points:observed,color:colors.blue,step:true}], Math.max(horizon,end) || 1);
   } else {
     $('phase-chart').setAttribute('aria-label','Configured phase targets over elapsed time');
-    drawChart('phase-chart', [{name:current.config.mode === 'users' ? 'Configured users' : 'Target arrivals/s',unit:current.config.mode === 'users' ? 'users' : current.workload === 'journeys' ? 'journeys/s' : 'req/s',points:phasePoints,color:colors.teal,step:true}], current.planned_seconds || offset || 1);
+    drawChart('phase-chart', [{name:current.config.mode === 'users' ? 'Configured users' : 'Target arrivals/s',unit:current.config.mode === 'users' ? 'users' : current.workload === 'journeys' ? 'journeys/s' : 'req/s',points:phasePoints,color:colors.teal,step:true}], current.config.setup ? Math.max(offset,end) : current.planned_seconds || offset || 1);
   }
   if (!$('generator-panel').hidden) {
     const cpu=[],heap=[],memory=[];

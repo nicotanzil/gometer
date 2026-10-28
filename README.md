@@ -211,6 +211,8 @@ remote workers use a separate authenticated control plane. Review the
 The separate team service supports shared authoring with PostgreSQL, OIDC and
 private drafts. Team queued execution, the dedicated executor and execution-time
 secret resolution remain pending; see the [v0.9.0 scope](docs/releases/v0.9.0.md).
+Current source after that release adds a [durable submission backend](docs/team-queue.md)
+with explicitly configured capacity; the executor and Queue screen remain pending.
 
 Distributed users, browser JavaScript execution, and non-HTTP adapters are not
 supported. Recording and additional authentication options are planned. Full

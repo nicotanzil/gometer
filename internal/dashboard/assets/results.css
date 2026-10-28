@@ -30,3 +30,4 @@
 .rv-chart-help+.legend{display:none}.rv-screen-reader{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:1000px){.rv-overview{grid-template-columns:1fr}.rv-check{grid-template-columns:80px 1fr 1fr}.rv-rule{grid-column:2 / -1;margin-top:-8px}}
 @media(max-width:540px){.rv-percentiles>div{grid-template-columns:105px 1fr}.rv-check{grid-template-columns:75px minmax(0,1fr);gap:6px 10px}.rv-check .rv-observed{grid-column:2}.rv-rule{grid-column:2;margin-top:0}.rv-chart-frame canvas{height:190px}.rv-chart-help{font-size:10px}.rv-overview{gap:14px}.rv-latency-facts{gap:8px}}
+.rv-setup{margin:20px 0}.rv-setup .panel-heading{margin-bottom:8px}.rv-setup .status{text-transform:capitalize}

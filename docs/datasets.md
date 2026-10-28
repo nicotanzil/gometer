@@ -100,7 +100,7 @@ CSV input and report paths must be distinct. Validation sends no traffic.
 
 ## Results and limits
 
-CSV runs use result schema 11, retaining iteration, schedule, flow and failure
+CSV runs use result schema 11 (12 when setup or redirects are enabled), retaining iteration, schedule, flow and failure
 metadata. Each dataset reports its source row count, sharing/EOF settings,
 `rows_assigned`, and `users_exhausted`. Row assignments count journeys, including
 failed ones, and can exceed the source row count when recycling. No CSV cell
@@ -130,3 +130,12 @@ coverage gaps relative to JMeter's [CSV Data Set Config](https://jmeter.apache.o
 Saved configurations and **Run + timeline** bundles contain the complete CSV
 source, including ignored columns. Workspace files are not encrypted at rest.
 Review data before sharing or backing it up; use synthetic values for examples.
+
+
+[JMX import](jmx-import.md#authenticated-csv-imports) accepts an explicitly
+attached UTF-8 CSV with source headers or explicit variable names. Headerless
+input is normalized by adding native headers without consuming the first data
+record. The importer preserves supported quoting, sharing and EOF decisions;
+it never opens the source-machine filename. This mapping does not add native
+headerless-file flags, alternate encodings, rate/fleet allocation or general
+JMeter file functions.

@@ -182,6 +182,7 @@ func TestPostgresDraftMigrationPreservesSharedTestsReferencesAndSessions(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
+	removeSubmissionMigration(t, db)
 	if _, err = db.pool.Exec(ctx, `DROP TABLE gometer.test_drafts; DELETE FROM gometer.schema_migrations WHERE version=5`); err != nil {
 		t.Fatal(err)
 	}

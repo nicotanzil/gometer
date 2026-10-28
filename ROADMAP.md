@@ -73,8 +73,8 @@ of superiority over JMeter is justified until milestone 5 is complete.
 
 Read this file, README.md, docs/scenarios.md, docs/dashboard.md,
 docs/diagnostics.md, docs/workers.md, and docs/telemetry.md first. Continue
-the bundled JMeter parity program in docs/jmeter-parity.md. The next slice is guided JMX CSV attachment and mapping, then
-richer HTTP workflows. Native local users-mode CSV datasets are implemented;
+the bundled JMeter parity program in docs/jmeter-parity.md. The authenticated CSV JMX subset is implemented; continue with broader
+HTTP/component conformance from the recorded limits in docs/jmx-authenticated-csv.md. Native local users-mode CSV datasets are implemented;
 rate/fleet allocation remains separate. The journey canvas now edits
 requests, nested branches and loops, checks, extractions, data, variables, and
 per-journey criteria. Foreach, once-only, switch, shared fragments, and richer
@@ -604,7 +604,7 @@ license decision remain adoption gates. No release, tag, or publication was chan
 - [x] Shared/per-user per-scenario cursors, recycling and normal stop-user EOF.
 - [x] Canvas import/edit/remove with undo, source preview and contextual guidance.
 - [x] CLI file flags, schema 11 consumption counters, reports and bundle persistence/validation.
-- [ ] Next: guided JMX CSV source attachment and mapping with explicit compatibility review.
+- [x] Guided UTF-8 JMX CSV source attachment and mapping with explicit compatibility review.
 - [ ] Separate extension: CSV allocation in rate/distributed mode and remaining JMeter CSV options.
 
 Native CSV EOF ends a user before another journey is admitted, without inventing
@@ -700,3 +700,22 @@ this roadmap entry. A built-executable smoke check verified environment-only
 configuration selection and dashboard startup, documented workspace selection,
 HTTP serving, help output, and graceful shutdown. No cluster deployment was run.
 Standards review: 0 findings. Spec review: 0 findings.
+
+
+### Authenticated CSV JMX subset (28 October 2026)
+
+- [x] Reviewed JMeter 5.3/5.6.3 import with explicit UTF-8 CSV attachments,
+  headerless variable names, static forms and definite scalar token extraction.
+- [x] Personal local run-once setup with immutable exports and separate schema 12
+  measurements, reports and bundle validation; shared team authoring rejects it.
+- [x] Opt-in bounded redirects, one chain deadline/body cap, credential scoping
+  and separate hop counts, with source method differences in the runtime review.
+- [x] Counted pinned JMeter fixtures, native failures/cancellation, guided browser
+  import/results, and a 15-user 300-second native run with exact count reconciliation.
+- [ ] Validate the supplied plan's actual CSV after explicit attachment.
+
+See [the contract and evidence](docs/jmx-authenticated-csv.md) for the precise
+subset. The local run observed one setup plus 128487 workload requests; it is a
+functional measurement check, not a comparative performance claim. General
+BeanShell/JSONPath, teardown, dynamic form encoding, rate/fleet setup and full
+JMeter conformance remain separate work.

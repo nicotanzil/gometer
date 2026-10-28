@@ -4,7 +4,8 @@
 
 Status: local implementation, 25 October 2026. Shared create, read, update,
 copy and export APIs and the [shared Tests editor](team-editor.md) are implemented.
-The durable queue, executor and resolution of mounted secret values during
+Current source after v0.9.0 adds [durable submissions](team-queue.md). The
+executor and resolution of mounted secret values during
 execution remain pending. These
 APIs never start a test or read a secret file.
 
@@ -108,6 +109,18 @@ shared update and shared copy refuse legacy records. An operator must review
 fields and create a separate shared document explicitly. A raw repository update
 withdraws any prior public document to prevent stale public/private versions.
 Personal JSON files are never imported automatically.
+
+## Setup-stage boundary
+
+Current team document validation rejects a non-null native `setup` stage,
+including case variants accepted by the native JSON decoder. The stage has its
+own request tree and may contain credentials; existing managed-binding paths do
+not cover it. This guard applies to validation, shared authoring/copy/export,
+private draft persistence and frozen submission parsing. Native personal-mode
+setup support does not enable team setup execution. A missing or null `setup`
+stage preserves the ordinary shared-test behavior. Support requires explicit
+credential traversal, binding paths and executor integration before this guard
+can be removed.
 
 ## Destination and execution trust
 

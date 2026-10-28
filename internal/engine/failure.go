@@ -78,7 +78,7 @@ func (f FailurePolicy) Validate(c config.Config, failed int64) error {
 
 func (r Result) validateFailurePolicy(p config.Plan) error {
 	if !p.HasFailurePolicy() {
-		if r.FailurePolicy != nil || (r.SchemaVersion >= 9 && !p.HasCSV()) {
+		if r.FailurePolicy != nil || (r.SchemaVersion >= 9 && !p.HasCSV() && r.Setup == nil && !p.HasRedirects()) {
 			return fmt.Errorf("unexpected failure policy")
 		}
 		return nil
@@ -89,6 +89,9 @@ func (r Result) validateFailurePolicy(p config.Plan) error {
 	}
 	if p.HasCSV() {
 		wantSchema = 11
+	}
+	if p.Setup != nil || p.HasRedirects() {
+		wantSchema = 12
 	}
 	if r.SchemaVersion != wantSchema || r.FailurePolicy == nil {
 		return fmt.Errorf("failure action requires schema %d", wantSchema)

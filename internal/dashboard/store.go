@@ -30,6 +30,7 @@ const maxRecordBytes = 16 << 20
 // Samples contain cumulative aggregates, not individual response samples.
 // Interval charts derive deltas; quantiles cannot be subtracted.
 type Sample struct {
+	Setup          *engine.SetupResult    `json:"setup,omitempty"`
 	ElapsedSeconds float64                `json:"elapsed_seconds"`
 	LoadSeconds    float64                `json:"load_seconds"`
 	Phase          string                 `json:"phase"`

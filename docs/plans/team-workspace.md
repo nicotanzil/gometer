@@ -1,8 +1,8 @@
 # Shared team workspace implementation
 
-Status: local implementation in progress, 25 October 2026. The user now
-authorizes v0.9.0 as an authoring milestone; full team execution remains pending.
-No deployment.
+Status: local implementation, 27 October 2026. v0.9.0 is published as an
+authoring milestone. Current unreleased source adds durable submission and slot
+foundations; the executor and full team execution remain pending. No deployment.
 
 The user selected Kubernetes with PostgreSQL and existing company SSO through
 Keycloak OIDC with LDAP User Federation. Shared workload credentials and sensitive data will use managed secret
@@ -188,7 +188,8 @@ No executor, workload mount or company/cluster acceptance was exercised.
 
 ## Next slice
 
-Build durable submissions and the separate serial executor. Resolve mounted
+Integrate the separate serial executor with the durable submissions and slot
+foundation described below. Resolve mounted
 credentials only inside execution and keep them out of errors, results, captures,
 logs, saved definitions and recovered drafts. Complete stable secret-target
 identities before enabling structural canvas edits on secret-bound journeys.
@@ -214,7 +215,8 @@ the v0.9.0 registry upload was denied.
 - [x] Implement shared Tests authoring and safe revision-conflict/draft recovery.
 - [ ] Preserve stable secret targets through structural canvas edits; secret-bound
   journeys currently use a safe preview and explicit Advanced editing.
-- [ ] Implement durable, idempotent FIFO submissions and one atomic workspace slot.
+- [x] Implement durable, idempotent FIFO submissions and one atomic workspace slot
+  (current source after v0.9.0; no executor or Queue screen).
 - [ ] Execute through a dedicated executor with current authorization, destination
   checks and immutable worker selection; no silent fallback or uncertain replay.
 - [ ] Implement Queue/Team views, ownership-aware cancellation and Stop; retain the
@@ -259,3 +261,69 @@ before tagging.
   is corrected, preserve the existing tag and download assets. A full workflow
   retry must account for the existing release; its create-release step is not an
   update operation.
+
+## Durable submission and slot foundation — 27 October 2026
+
+GOMTR-3 is implemented and verified locally in current unreleased source. The
+owner confirmed repository operations against disposable PostgreSQL and the
+real authenticated HTTP API as the test boundaries. The owner selected explicit
+administrator-configured capacity, with new submissions disabled until set.
+These choices were recorded on the existing board card; no mockup limits or
+recovery override powers were inferred.
+
+Migration 006 preserves existing shared tests, private drafts, references and
+sessions. It adds independent immutable public-document submissions, actor/workspace
+idempotency hashes, per-workspace FIFO sequence and a database uniqueness constraint
+for the occupied slot. Current memberships and pinned reference revisions are
+checked during admission and claim. Transactional audit failure rolls back the
+submission, counter or claim together.
+
+The authenticated `POST /api/submissions` and GET list/detail routes store intent
+without reading secret files or sending workload traffic. The list is bounded
+metadata; detail reads expose only the approved public document and reference
+IDs/revisions. `GOMETER_TEAM_QUEUE_CAPACITY` / `-queue-capacity` controls new
+admissions; `0` or omission disables them. Duplicate accepted requests can be
+retrieved without adding another queued record, including when capacity is full
+or disabled, while current write authorization is still required.
+
+The repository claim operation reserves the oldest submission under the workspace
+lock, rechecks claimant/submitter roles and references, and persists `preparing`
+with a separate claim timestamp. A stale or unauthorized FIFO head is not skipped.
+A claim remains occupied across reconnect/restart and has no automatic expiry,
+reset or replay. Claims, cancellation, Stop and release are not HTTP/CLI endpoints.
+No secret-backed executor, workload results, Queue/Team screens or recovery override
+is claimed by this milestone. See [submission API and configuration](../team-queue.md).
+
+Verified: the initial persistence, idempotency and claim/API interface tests failed
+before their implementation; their PostgreSQL/HTTP behavior then passed. Full
+`make check build` and `make test-workspace` passed with Go 1.27.3. The database
+suite verifies frozen revisions and ordered workers, concurrent retries and bounded
+admission, independent workspace slots, FIFO claim races, reconnects, current-role
+and reference changes, audit rollback, migration failure rollback and preserved
+authoring data. The HTTP suite verifies disabled/default capacity, strict inputs,
+roles/CSRF, persistence across a service restart and zero counted workload requests.
+The optional Chromium suite was not rerun for this backend-only change. No
+application database, company Keycloak/LDAP or cluster was used. No commit, push,
+tag or deployment was performed for this increment.
+
+Next: GOMTR-4, the dedicated executor and runtime secret integration, followed by
+GOMTR-5 ownership-aware queue UI/cancellation and operator recovery decisions.
+Keep the existing personal engine and the approved any-reachable-destination
+policy; do not add a new application allowlist or automatically replay uncertain work.
+
+## Native setup integration guard — 28 October 2026
+
+BETA owns the native JMX/config/engine/report setup work. ALPHA added an explicit
+`Config.Setup != nil` rejection to `sharedtest.Parse`, before native validation.
+Team authoring, validation, private drafts and frozen submission parsing remain
+closed to setup stages until team credential paths and the executor support them.
+Missing/null setup preserves existing shared-test behavior.
+
+The authenticated HTTP regression reproduced acceptance when a temporary build
+overlay removed BETA's native safety gate, then passed after the shared guard.
+The overlay never edited BETA's source or enabled runtime execution. Case variants,
+credential-safe errors, rejected-record persistence and ordinary/null controls
+passed. Shared-document race tests and the full disposable PostgreSQL/CLI/team
+suite passed afterward. BETA was notified that the team-guard prerequisite is
+satisfied; native runtime acceptance remains BETA's responsibility. These guard
+changes remain uncommitted and do not complete GOMTR-4 or team setup execution.

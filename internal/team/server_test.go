@@ -94,17 +94,18 @@ func (p *testProvider) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 type testEnvironment struct {
-	app     *httptest.Server
-	client  *http.Client
-	db      *workspace.Database
-	oidc    *testProvider
-	config  identity.Config
-	key     []byte
-	wid     string
-	handler atomic.Pointer[Server]
+	app           *httptest.Server
+	client        *http.Client
+	db            *workspace.Database
+	oidc          *testProvider
+	config        identity.Config
+	key           []byte
+	wid           string
+	queueCapacity int
+	handler       atomic.Pointer[Server]
 }
 
-func environment(t *testing.T) *testEnvironment {
+func environment(t *testing.T, capacity ...int) *testEnvironment {
 	t.Helper()
 	dsn := os.Getenv("GOMETER_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -132,6 +133,9 @@ func environment(t *testing.T) *testEnvironment {
 		t.Fatal(err)
 	}
 	e := &testEnvironment{db: db, key: bytes.Repeat([]byte{9}, 32)}
+	if len(capacity) > 0 {
+		e.queueCapacity = capacity[0]
+	}
 	app := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if os.Getenv("GOMETER_TEAM_HTTP_TRACE") == "1" {
 			t.Logf("browser request: %s %s origin=%q site=%q mode=%q dest=%q", r.Method, r.URL.Path, r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Sec-Fetch-Mode"), r.Header.Get("Sec-Fetch-Dest"))
@@ -174,7 +178,7 @@ func (e *testEnvironment) restart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(provider.Close)
-	handler, err := New(db, provider, Options{Origin: e.app.URL, WorkspaceID: e.wid, LoginKey: e.key})
+	handler, err := New(db, provider, Options{Origin: e.app.URL, WorkspaceID: e.wid, LoginKey: e.key, QueueCapacity: e.queueCapacity})
 	if err != nil {
 		t.Fatal(err)
 	}

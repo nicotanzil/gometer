@@ -97,8 +97,8 @@ func ValidateDatasets(p config.Plan, datasets []DatasetResult, started int64) er
 }
 
 func (r Result) validateDatasets(p config.Plan) error {
-	if p.HasCSV() != (r.SchemaVersion == 11) {
-		return fmt.Errorf("CSV datasets require schema 11")
+	if p.HasCSV() != (r.SchemaVersion == 11 || (r.SchemaVersion == 12 && len(r.Datasets) > 0)) {
+		return fmt.Errorf("CSV datasets require schema 11 or 12")
 	}
 	if err := ValidateDatasets(p, r.Datasets, r.Journeys.Started); err != nil {
 		return err

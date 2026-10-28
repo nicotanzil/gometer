@@ -162,9 +162,11 @@ deletes a key. Natural expiry does not free the history key until an explicit
 deletion arrives. A response exceeding either limit fails its step with
 `cookie_limit` instead of silently continuing with an incomplete session.
 
-All steps are confined to the configured origin, including dynamically
-expanded URLs. This version does not support cross-origin login flows,
-automatic redirects, OAuth helpers, external secret stores, or scripting.
+Ordinary step URLs are confined to the configured origin, including dynamically
+expanded URLs. Optional local setup can use a separate origin, and explicit
+redirect policies can follow another origin with scoped credentials removed.
+OAuth helpers, external secret stores and scripting remain unsupported. See
+[setup and redirect configuration](jmx-authenticated-csv.md#native-configuration).
 Bearer and API-key headers can use initial variables or extracted values.
 The demo's base64 tokens are test fixtures, not an authentication implementation.
 
@@ -336,8 +338,8 @@ before any traffic. Metrics storage scales with static nodes, not iterations.
 
 Flows with any branch or loop use **result schema 6**, locally, on workers,
 and with telemetry. Sequential tests retain schemas 3/4/5 unless finite iterations (7), schedules
-(8), or per-user failure actions (9), or test-wide failure actions (10) select a newer schema. Earlier configuration
-files continue to work, and dashboard imports accept schemas 2–11. Run current
+(8), or per-user failure actions (9), test-wide failure actions (10), CSV (11), or setup/redirect policies (12) select a newer schema. Earlier configuration
+files continue to work, and dashboard imports accept schemas 2–12. Run current
 binaries on all workers; older binaries reject the new configuration fields.
 
 For each request node in schema 6:

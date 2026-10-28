@@ -30,7 +30,7 @@
     const key = prefixed ? check.name.slice('journeys.'.length) : check.name;
     const journey = prefixed || context?.started_per_second !== undefined;
     const measured = prefixed ? context?.journeys : context;
-    const names = {run_completed:'Run completed', requests_completed:'Completed HTTP attempts', p95:journey ? 'Journey p95 latency' : 'Request p95 latency', max_error_percent:journey ? 'Journey errors' : 'Request errors', max_drop_percent:'Missed workload demand', min_started_rps:'HTTP attempts / second', min_started_per_second:'Journey arrivals / second', worker_results_complete:'Worker results complete', users_stopped_on_error:'Users stopped on error', test_stopped_on_error:'Test stopped on error'};
+    const names = {run_completed:'Run completed', setup_completed:'Setup completed', requests_completed:'Completed HTTP attempts', p95:journey ? 'Journey p95 latency' : 'Request p95 latency', max_error_percent:journey ? 'Journey errors' : 'Request errors', max_drop_percent:'Missed workload demand', min_started_rps:'HTTP attempts / second', min_started_per_second:'Journey arrivals / second', worker_results_complete:'Worker results complete', users_stopped_on_error:'Users stopped on error', test_stopped_on_error:'Test stopped on error'};
     const name = names[key] || check.name.replaceAll('_', ' ');
     const boolean = check.unit === 'boolean';
     const lower = key === 'requests_completed' || key.startsWith('min_');
@@ -52,6 +52,21 @@
   }
 
   function renderOverview(container, run) {
+    const setup = run.result?.setup || run.samples.at(-1)?.setup;
+    let setupPanel = document.getElementById('run-setup-summary');
+    if (!setupPanel) {
+      setupPanel = element('section', undefined, 'panel rv-setup');
+      setupPanel.id = 'run-setup-summary';
+      container.before(setupPanel);
+    }
+    setupPanel.hidden = !setup;
+    if (setup) {
+      const heading = element('div', undefined, 'panel-heading');
+      heading.append(element('h2', 'Run setup'), element('span', setup.state, 'status'));
+      setupPanel.replaceChildren(heading, element('p', `${number(setup.seconds, 2)}s · ${number(setup.requests?.completed || 0, 0)} setup HTTP attempts · excluded from workload metrics`, 'helper'));
+      if (setup.error) setupPanel.append(element('p', setup.error, 'rv-verdict rv-fail'));
+      if (setup.export_names?.length) setupPanel.append(element('p', 'Available run values: ' + setup.export_names.join(', ') + '. Values remain private to this run.', 'helper'));
+    }
     const {requests, workload, segments, unit, incomplete} = accounting(run);
     const latency = requests.latency;
     const outcomes = element('section', undefined, 'panel rv-outcomes');

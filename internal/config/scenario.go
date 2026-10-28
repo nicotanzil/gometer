@@ -31,6 +31,7 @@ type Assertion struct {
 }
 
 type Step struct {
+	Redirects       *Redirects            `json:"redirects,omitempty"`
 	Name            string                `json:"name"`
 	URL             string                `json:"url,omitempty"`
 	If              *Branch               `json:"if,omitempty"`
@@ -165,8 +166,16 @@ func (p *Plan) compileScenarios() error {
 			return fmt.Errorf("scenario %q thresholds: %w", s.Name, err)
 		}
 		known := map[string]bool{"user_id": true, "iteration": true, "journey_id": true}
+		if p.Setup != nil {
+			for name := range p.Setup.Exports {
+				known[name] = true
+			}
+		}
 		for _, values := range []map[string]string{p.Variables, s.Variables} {
 			for k, v := range values {
+				if p.setupExport(k) {
+					return fmt.Errorf("setup export %q cannot be overridden by scenario variables", k)
+				}
 				if !variableAllowed(k) || len(v) > correlation.MaxValueBytes {
 					return fmt.Errorf("scenario %q: invalid variable name or value", s.Name)
 				}
@@ -182,6 +191,9 @@ func (p *Plan) compileScenarios() error {
 				return fmt.Errorf("scenario %q: data rows must have identical keys", s.Name)
 			}
 			for k, v := range row {
+				if p.setupExport(k) {
+					return fmt.Errorf("setup export %q cannot be overridden by data", k)
+				}
 				if !variableAllowed(k) || len(v) > correlation.MaxValueBytes {
 					return fmt.Errorf("scenario %q: invalid data variable", s.Name)
 				}
@@ -195,6 +207,9 @@ func (p *Plan) compileScenarios() error {
 		}
 		if sp.CSV != nil {
 			for k := range sp.CSV.Rows[0] {
+				if p.setupExport(k) {
+					return fmt.Errorf("setup export %q cannot be overridden by CSV data", k)
+				}
 				known[k] = true
 			}
 		}
@@ -259,6 +274,17 @@ func (p Plan) compileStep(s Step, index int, known map[string]bool, base *url.UR
 			return StepPlan{}, fmt.Errorf("invalid success status")
 		}
 	}
+	if s.Redirects == nil {
+		s.Redirects = p.Redirects
+	}
+	policy, policyErr := compileRedirects(s.Redirects)
+	if policyErr != nil {
+		return StepPlan{}, policyErr
+	}
+	if policy != nil && policy.Follow && (p.Mode != "users" || len(p.Workers) > 0) {
+		return StepPlan{}, fmt.Errorf("redirect following currently requires local users mode")
+	}
+	s.Redirects = policy
 	sp := StepPlan{Step: s, HeaderTemplates: map[string]correlation.Template{}}
 	compile := func(raw string) (correlation.Template, error) { return correlation.Compile(raw, known) }
 	var err error
@@ -299,6 +325,9 @@ func (p Plan) compileStep(s Step, index int, known map[string]bool, base *url.UR
 		return sp, fmt.Errorf("at most 100 extractions and 100 assertions are supported per step")
 	}
 	for name, e := range s.Extract {
+		if p.setupExport(name) {
+			return sp, fmt.Errorf("setup export %q cannot be overwritten by workload extraction", name)
+		}
 		if !variableAllowed(name) || (e.JSONPointer == nil) == (e.Header == "") {
 			return sp, fmt.Errorf("extract requires a variable name and exactly one of json_pointer or header")
 		}

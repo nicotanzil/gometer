@@ -100,7 +100,7 @@ func TestUnsupportedBehaviorNeverProducesConfiguration(t *testing.T) {
 		"negative ramp":          {"<stringProp name=\"ThreadGroup.ramp_time\">0</stringProp>", "<stringProp name=\"ThreadGroup.ramp_time\">-1</stringProp>"},
 		"unknown failure action": {"startnextloop", "unknown"},
 		"missing failure action": {`<stringProp name="ThreadGroup.on_sample_error">startnextloop</stringProp>`, ""},
-		"redirects":              {"<boolProp name=\"HTTPSampler.follow_redirects\">false</boolProp>", "<boolProp name=\"HTTPSampler.follow_redirects\">true</boolProp>"},
+		"automatic redirects":    {"<boolProp name=\"HTTPSampler.auto_redirects\">false</boolProp>", "<boolProp name=\"HTTPSampler.auto_redirects\">true</boolProp>"},
 		"sampler timeout":        {"<stringProp name=\"HTTPSampler.method\">GET</stringProp>", "<stringProp name=\"HTTPSampler.response_timeout\">3000</stringProp><stringProp name=\"HTTPSampler.method\">GET</stringProp>"},
 		"unknown property":       {"<stringProp name=\"HTTPSampler.method\">GET</stringProp>", "<boolProp name=\"HTTPSampler.new_behavior\">false</boolProp><stringProp name=\"HTTPSampler.method\">GET</stringProp>"},
 		"unknown sampler":        {"HTTPSamplerProxy", "org.example.PluginSampler"},

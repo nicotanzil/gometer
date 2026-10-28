@@ -6,7 +6,8 @@ Status: local implementation, 25 October 2026. The reference catalog, mounted-fi
 reader and authenticated metadata APIs are implemented. Explicitly public test
 documents support managed bindings, authoring, copy and export through the
 [shared Tests API](shared-tests.md). Credential resolution during execution,
-the durable queue and executor remain pending. The [shared editor](team-editor.md)
+the executor remains pending. Current source after v0.9.0 adds
+[durable submissions and a repository slot](team-queue.md), without resolving values. The [shared editor](team-editor.md)
 uses reference selectors and never loads mounted values. This milestone does not make secret placeholders in
 personal configurations executable.
 
