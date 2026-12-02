@@ -597,7 +597,7 @@
       "name": "Explicit missed-demand accounting",
       "group": "GoMeter additions",
       "status": "available",
-      "detail": "Capacity and scheduler misses stay in planned-demand denominators; no catch-up burst or unbounded queue.",
+      "detail": "Capacity and scheduler misses stay in planned-demand denominators; late arrivals are sent only within 20 ms, with no unbounded queue.",
       "stage": "Shipped",
       "source": "https://jmeter.apache.org/usermanual/best-practices.html",
       "evidence": "internal/engine/engine.go; internal/metrics"

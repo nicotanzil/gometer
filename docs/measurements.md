@@ -25,10 +25,21 @@ tools. Counts describe logical workload execution; they are not wire captures.
   interval using `seed` (default 1). It preserves the planned arrival count and
   clips the last partial interval to the phase window. This is stratified
   jitter, not Poisson traffic. It is supported only in rate mode.
-- If the concurrency cap is full, an arrival is **dropped for capacity**. If the
-  scheduler falls behind by a full arrival interval, old arrivals are **dropped
-  for scheduler delay**. There is no backlog or catch-up burst. A goroutine that
-  has already been dispatched may still start late; `start_delay` exposes that.
+- If the concurrency cap is full, an arrival is **dropped for capacity**. It is
+  never queued to wait for a free slot.
+- When the scheduler wakes late, it dispatches the arrivals it overslept, in order.
+  Timers are not exact (on Linux they typically wake about 1 ms late), so several
+  arrivals can start together at rates near or above 1,000/s. Average pacing holds,
+  but spacing within a few milliseconds does not. `start_delay` and scheduled latency
+  record the lateness of every dispatched arrival.
+- An arrival is **dropped for scheduler delay** once a newer arrival in the schedule
+  is itself at least 20 ms overdue. After a stall, catching up is limited to the
+  arrivals due in the last 20 ms plus the one before them. An arrival can start up
+  to 20 ms after its phase ends and still belongs to that phase. This limit is fixed,
+  not a configuration setting. A burst can fill the concurrency cap, in which case
+  the arrivals that do not fit are counted as capacity drops.
+- v0.9.0 and earlier dropped every overslept arrival except the newest. Their rate-mode
+  drop counts and delivered rates are not comparable with later versions.
 - `scheduled = started + dropped_capacity + dropped_scheduler`. At the end of a
   drained run, `started = completed = succeeded + failed`. Dropped demand is
   separate from response errors and is never included in latency quantiles.

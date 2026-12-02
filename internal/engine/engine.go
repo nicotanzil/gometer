@@ -502,9 +502,17 @@ func arrival(start time.Time, index int64, rate int) time.Time {
 	return start.Add(time.Duration(float64(index) * float64(time.Second) / float64(rate)))
 }
 
-// Rate workloads use absolute arrival times. When behind, skip old slots and
-// record the missed demand instead of issuing a catch-up burst. Never queue a
-// request waiting for capacity: that would silently reshape the workload.
+// maxLateness is how overdue an arrival may be before it counts as missed. Go
+// timers on Linux wake about 1 ms late, so a scheduler that allowed no lateness
+// would lose arrivals on an idle machine once intervals approach 1 ms. The bound
+// also limits catching up after a stall to about rate x maxLateness arrivals.
+const maxLateness = 20 * time.Millisecond
+
+// Rate workloads use absolute arrival times. A late wake-up dispatches the
+// arrivals it overslept, and start_delay records how late they were. Arrivals
+// overdue by more than maxLateness are missed demand, never an unbounded
+// catch-up burst. Never queue a request waiting for capacity: that would
+// silently reshape the workload.
 func (r *runner) runRate(ctx, loadCtx context.Context, start time.Time) {
 	limit := r.capacity
 	if limit == 0 {
@@ -521,39 +529,23 @@ func (r *runner) runRate(ctx, loadCtx context.Context, start time.Time) {
 			stride = int64(r.shard.Count)
 		}
 		for i := r.firstSlot(baseID); i < n; {
+			due := r.due(phaseStart, phase.Duration, i, phase.Rate, baseID+i)
+			// The load deadline can pass during this wait, because the last
+			// arrivals of a run are due just before it. Those are late, not
+			// closed: only cancellation ends admission early.
+			waitUntil(loadCtx, due)
 			if ctx.Err() != nil {
 				return
 			}
 			now := time.Now()
-			if !now.Before(end) {
+			cutoff := now.Add(-maxLateness)
+			if errors.Is(loadCtx.Err(), context.Canceled) || !cutoff.Before(end) {
 				r.dropSlots(phaseIndex, i, n, true, baseID)
 				break
 			}
-			due := r.due(phaseStart, phase.Duration, i, phase.Rate, baseID+i)
-			if now.Before(due) {
-				if !waitUntil(loadCtx, due) {
-					if ctx.Err() != nil {
-						return
-					}
-					r.dropSlots(phaseIndex, i, n, true, baseID)
-					break
-				}
-				now = time.Now()
-			}
-			if !now.Before(end) {
-				r.dropSlots(phaseIndex, i, n, true, baseID)
-				break
-			}
-			latest := int64(math.Floor(float64(now.Sub(phaseStart)) * float64(phase.Rate) / float64(time.Second)))
-			if latest >= n {
-				latest = n - 1
-			}
-			if latest > i && r.due(phaseStart, phase.Duration, latest, phase.Rate, baseID+latest).After(now) {
-				latest--
-			}
-			if latest > i {
-				r.dropSlots(phaseIndex, i, latest, true, baseID)
-				i += ((latest - i + stride - 1) / stride) * stride
+			if next := r.newestDue(phaseStart, cutoff, phase, n, baseID); next > i {
+				r.dropSlots(phaseIndex, i, next, true, baseID)
+				i += ((next - i + stride - 1) / stride) * stride
 				if i >= n {
 					break
 				}
@@ -561,9 +553,6 @@ func (r *runner) runRate(ctx, loadCtx context.Context, start time.Time) {
 				if due.After(now) {
 					continue
 				}
-			}
-			if ctx.Err() != nil {
-				return
 			}
 			select {
 			case capacity <- struct{}{}:
@@ -595,6 +584,18 @@ func (r *runner) runRate(ctx, loadCtx context.Context, start time.Time) {
 		phaseStart = end
 		baseID += n
 	}
+}
+
+// newestDue returns the newest slot in the phase due at or before the given
+// time, or a negative index when there is none.
+func (r *runner) newestDue(phaseStart, at time.Time, phase config.Phase, n, baseID int64) int64 {
+	i := int64(math.Floor(float64(at.Sub(phaseStart)) * float64(phase.Rate) / float64(time.Second)))
+	i = min(i, n-1)
+	// Jitter can place a slot anywhere inside its interval.
+	if i >= 0 && r.due(phaseStart, phase.Duration, i, phase.Rate, baseID+i).After(at) {
+		i--
+	}
+	return i
 }
 
 func (r *runner) start(phase int) {
