@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -260,6 +261,62 @@ func TestLateSchedulerDropsPastPhaseWithoutBurst(t *testing.T) {
 	s := r.total.Snapshot(p.LoadDuration)
 	if s.Scheduled != 5 || s.Started != 0 || s.DroppedScheduler != 5 {
 		t.Fatalf("past arrivals were replayed: %+v", s)
+	}
+}
+
+func TestDropLimitsSeparateGeneratorFromTarget(t *testing.T) {
+	value := func(v float64) *float64 { return &v }
+	for _, test := range []struct {
+		name                string
+		capacity, scheduler int64
+		total, separate     *float64
+		users               bool
+		passed              bool
+		checks              map[string]float64
+	}{
+		{"default tolerates a short stall", 0, 10, value(0), value(1), false, true, map[string]float64{"max_capacity_drop_percent": 0, "max_scheduler_drop_percent": 1}},
+		{"default rejects a long stall", 0, 11, value(0), value(1), false, false, map[string]float64{"max_capacity_drop_percent": 0, "max_scheduler_drop_percent": 1.1}},
+		{"default rejects any capacity miss", 1, 0, value(0), value(1), false, false, map[string]float64{"max_capacity_drop_percent": .1, "max_scheduler_drop_percent": 0}},
+		{"allowances do not add up", 1, 10, value(.05), value(5), false, false, map[string]float64{"max_capacity_drop_percent": .1, "max_scheduler_drop_percent": 1}},
+		{"total limit covers both", 0, 1, value(0), nil, false, false, map[string]float64{"max_drop_percent": .1}},
+		{"total limit adds both", 4, 6, value(1), nil, false, true, map[string]float64{"max_drop_percent": 1}},
+		{"capacity limit disabled", 500, 5, nil, value(1), false, true, map[string]float64{"max_scheduler_drop_percent": .5}},
+		{"both limits disabled", 500, 5, nil, nil, false, true, map[string]float64{}},
+		{"users mode has no scheduler limit", 0, 0, value(0), value(1), true, true, map[string]float64{"max_drop_percent": 0}},
+	} {
+		for _, workload := range []string{"requests", "journeys"} {
+			c := testConfig("http://localhost")
+			if test.users {
+				c.Mode, c.Rate, c.VUs = "users", 0, 1
+			}
+			p, err := c.Validate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Thresholds.MaxDropPercent, p.Thresholds.MaxSchedulerDropPercent = test.total, test.separate
+			m := metrics.New()
+			m.Drop(test.capacity, false)
+			m.Drop(test.scheduler, true)
+			for range 1000 - test.capacity - test.scheduler {
+				m.Start()
+				m.Complete(metrics.Sample{Status: 200})
+			}
+			r := Result{Workload: workload, Snapshot: m.Snapshot(time.Second)}
+			if workload == "journeys" {
+				r.Journeys = journeyMetrics(r.Snapshot)
+				r.Snapshot = metrics.Snapshot{Counts: metrics.Counts{Scheduled: 1, Started: 1, Completed: 1, Succeeded: 1}}
+			}
+			r.evaluate(p)
+			got := map[string]float64{}
+			for _, check := range r.Checks {
+				if strings.HasSuffix(check.Name, "_drop_percent") {
+					got[check.Name] = check.Actual
+				}
+			}
+			if r.Passed != test.passed || !maps.Equal(got, test.checks) {
+				t.Errorf("%s (%s): passed %v checks %v, want %v %v", test.name, workload, r.Passed, got, test.passed, test.checks)
+			}
+		}
 	}
 }
 

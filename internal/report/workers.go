@@ -1,6 +1,6 @@
 package report
 
-const workersHTML=`{{define "workers"}}{{if .Distribution}}{{$d:=.Distribution}}
+const workersHTML = `{{define "workers"}}{{if .Distribution}}{{$d:=.Distribution}}
 <section class="panel" style="margin:22px 0"><h2>Distributed workers <span class="badge {{if not $d.Complete}}fail{{end}}">{{if $d.Complete}}COMPLETE{{else}}INCOMPLETE{{end}}</span></h2>
 {{if not $d.Complete}}<div class="warning">{{$d.Failure}} Global metrics include only workers with final results. Missing worker traffic is unknown. {{n $d.UnreportedPlannedArrivals}} planned arrivals remain unreported; this can include work canceled before admission.</div>{{end}}
 <div class="details"><span>{{n $d.PlannedArrivals}} planned {{.Workload}}</span><span>{{len $d.Workers}} workers · fleet concurrency {{.ConcurrencyLimit}}</span></div>

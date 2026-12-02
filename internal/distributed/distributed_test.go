@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,6 +102,42 @@ func TestCoordinatorDividesFleetRateAndCapacity(t *testing.T) {
 		if w.Planned != 2 || w.Requests.Completed != 2 || w.Capacity != 3-i || w.Generator == nil {
 			t.Fatalf("worker metrics: %+v", w)
 		}
+	}
+}
+
+// v0.9.0 workers reject unknown configuration fields, and only the coordinator
+// judges results, so the scheduler limit must stay out of worker jobs.
+func TestSchedulerLimitStaysOnTheCoordinator(t *testing.T) {
+	w, _ := testWorker(t, "A", testToken)
+	var jobs atomic.Int64
+	worker := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && r.URL.Path == "/v1/jobs" {
+			jobs.Add(1)
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), "max_scheduler_drop_percent") {
+				t.Errorf("older workers would reject this job: %s", body)
+			}
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+		}
+		w.ServeHTTP(out, r)
+	}))
+	defer worker.Close()
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") }))
+	defer target.Close()
+	c := rateConfig(target.URL, worker.URL)
+	r, err := Run(context.Background(), c, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, check := range r.Checks {
+		names = append(names, check.Name)
+	}
+	if jobs.Load() != 1 || !r.Passed || !slices.Contains(names, "max_scheduler_drop_percent") || !slices.Contains(names, "max_capacity_drop_percent") {
+		t.Fatalf("jobs %d passed %v checks %v", jobs.Load(), r.Passed, names)
+	}
+	if limit := c.Thresholds.MaxSchedulerDropPercent; limit == nil || *limit != 1 {
+		t.Fatal("preparing a worker job changed the caller's configuration")
 	}
 }
 

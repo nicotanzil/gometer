@@ -229,7 +229,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	maxBytes := fs.Int64("max-response-bytes", d.MaxResponseBytes, "maximum response body bytes")
 	p95 := fs.String("p95", "", "maximum p95 latency, e.g. 200ms")
 	maxError := fs.Float64("max-error-percent", 0, "maximum failed requests as a percentage of completed requests")
-	maxDrop := fs.Float64("max-drop-percent", 0, "maximum missed workload arrivals as a percentage of scheduled arrivals")
+	maxDrop := fs.Float64("max-drop-percent", 0, "maximum missed workload arrivals as a percentage of scheduled arrivals; covers capacity and scheduler misses unless -max-scheduler-drop-percent is also set")
+	maxSchedulerDrop := fs.Float64("max-scheduler-drop-percent", *d.Thresholds.MaxSchedulerDropPercent, "maximum arrivals missed by the generator, as a percentage of scheduled arrivals; -max-drop-percent then covers only capacity misses")
 	minRPS := fs.Float64("min-started-rps", 0, "minimum requests dispatched per second")
 	base := filepath.Join("results", time.Now().Format("20060102-150405.000000000"))
 	jsonPath := fs.String("out", base+".json", "JSON report path; empty disables JSON output")
@@ -341,7 +342,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		c.Thresholds.MaxErrorPercent = maxError
 	}
 	if set["max-drop-percent"] {
+		// On its own, this flag limits all missed arrivals.
 		c.Thresholds.MaxDropPercent = maxDrop
+		c.Thresholds.MaxSchedulerDropPercent = nil
+	}
+	if set["max-scheduler-drop-percent"] {
+		c.Thresholds.MaxSchedulerDropPercent = maxSchedulerDrop
 	}
 	if set["min-started-rps"] {
 		c.Thresholds.MinStartedRPS = minRPS

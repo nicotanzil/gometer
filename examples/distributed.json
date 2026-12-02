@@ -11,6 +11,7 @@
     "p95": "150ms",
     "max_error_percent": 0,
     "max_drop_percent": 0,
+    "max_scheduler_drop_percent": 1,
     "min_started_rps": 19
   }
 }

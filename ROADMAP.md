@@ -56,6 +56,16 @@ see the [team delivery plan](docs/plans/team-workspace.md).
 The container upload failed on registry permissions and is deferred. This release
 does not establish company Keycloak/LDAP or Kubernetes acceptance.
 
+### Rate pacing accuracy (after v0.9.0)
+
+- [x] Dispatch arrivals overslept by a late wake-up, up to 20 ms overdue, including at
+  phase ends and the load deadline. Record their lateness; count older ones as missed.
+- [x] Deterministic lateness tests on a fake clock, plus a real-timer test that the
+  previous scheduler fails on Linux.
+- [x] Separate `max_scheduler_drop_percent` limit, 1% by default. An explicit
+  `max_drop_percent` on its own still covers both kinds of missed arrival.
+- [ ] Publish pacing accuracy from bare-metal Linux (milestone 5).
+
 ## Current scope
 
 Milestones 1, 2, and 3 are complete. The current implementation includes opt-in

@@ -18,6 +18,10 @@ browser. A browser refresh alone does not replace assets in an existing binary.
 make check build
 ```
 
+GitHub Actions runs `gofmt`, `make check`, and `make test-workspace` on pushes to
+`main` and on pull requests ([check workflow](.github/workflows/check.yml)). Run
+`gofmt -w` on changed Go files before pushing.
+
 Without Make:
 
 ```sh

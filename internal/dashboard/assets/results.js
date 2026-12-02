@@ -30,7 +30,7 @@
     const key = prefixed ? check.name.slice('journeys.'.length) : check.name;
     const journey = prefixed || context?.started_per_second !== undefined;
     const measured = prefixed ? context?.journeys : context;
-    const names = {run_completed:'Run completed', setup_completed:'Setup completed', requests_completed:'Completed HTTP attempts', p95:journey ? 'Journey p95 latency' : 'Request p95 latency', max_error_percent:journey ? 'Journey errors' : 'Request errors', max_drop_percent:'Missed workload demand', min_started_rps:'HTTP attempts / second', min_started_per_second:'Journey arrivals / second', worker_results_complete:'Worker results complete', users_stopped_on_error:'Users stopped on error', test_stopped_on_error:'Test stopped on error'};
+    const names = {run_completed:'Run completed', setup_completed:'Setup completed', requests_completed:'Completed HTTP attempts', p95:journey ? 'Journey p95 latency' : 'Request p95 latency', max_error_percent:journey ? 'Journey errors' : 'Request errors', max_drop_percent:'Missed workload demand', max_capacity_drop_percent:'Capacity misses', max_scheduler_drop_percent:'Scheduler misses', min_started_rps:'HTTP attempts / second', min_started_per_second:'Journey arrivals / second', worker_results_complete:'Worker results complete', users_stopped_on_error:'Users stopped on error', test_stopped_on_error:'Test stopped on error'};
     const name = names[key] || check.name.replaceAll('_', ' ');
     const boolean = check.unit === 'boolean';
     const lower = key === 'requests_completed' || key.startsWith('min_');
@@ -39,6 +39,25 @@
     const observed = missing ? 'No samples' : boolean ? (check.actual ? 'Yes' : 'No') : `${number(check.actual, 2)} ${check.unit}`;
     const rule = boolean ? `Required: ${check.limit ? 'Yes' : 'No'}` : `${lower ? '≥' : upper ? '≤' : 'Limit'} ${number(check.limit, 2)} ${check.unit}`;
     return {name, observed, rule, passed:check.passed};
+  }
+
+  // Mirrors config.Load: an explicit total limit also covers scheduler misses
+  // unless they have their own limit. Blank means disabled or not separate.
+  function dropLimits(thresholds) {
+    const t = thresholds || {}, text = value => value ?? '';
+    const total = t.max_drop_percent === undefined ? 0 : t.max_drop_percent;
+    const scheduler = t.max_scheduler_drop_percent === undefined && t.max_drop_percent === undefined ? 1 : t.max_scheduler_drop_percent;
+    return {total:text(total), scheduler:text(scheduler)};
+  }
+
+  function dropCriteria(thresholds, rateMode) {
+    const limits = dropLimits(thresholds), separate = rateMode && String(limits.scheduler).trim() !== '';
+    return [[limits.total, `${separate ? 'Capacity misses' : 'Missed arrivals'} ≤ ${limits.total}%`], [separate ? limits.scheduler : '', `Scheduler misses ≤ ${limits.scheduler}%`]].filter(([value]) => String(value).trim() !== '').map(([,label]) => label);
+  }
+
+  function completionNotice(run) {
+    const problem = run.save_error || run.error;
+    return {message:problem || `Run ${run.status}. Results are saved locally.`, bad:!!problem || !['passed','interrupted'].includes(run.status)};
   }
 
   function renderChecks(container, checks, context) {
@@ -252,7 +271,7 @@
     if(state.readout.textContent!==spoken)state.readout.textContent=spoken;
   }
 
-  const api = {accounting, checkDescription, renderChecks, renderOverview, sampleTimes, nearestIndex, readingAt, drawChart};
+  const api = {accounting, checkDescription, dropLimits, dropCriteria, completionNotice, renderChecks, renderOverview, sampleTimes, nearestIndex, readingAt, drawChart};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GoMeterResults = api;
 })(typeof window !== 'undefined' ? window : globalThis);

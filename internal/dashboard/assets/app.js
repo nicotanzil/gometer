@@ -162,7 +162,8 @@ function syncForm(c, replaceJourneyDraft = false) {
   $('think-time').value = c.think_time || ''; $('think-field').hidden = rateMode;
   $('threshold-p95').value = c.thresholds?.p95 || '';
   $('threshold-errors').value = c.thresholds?.max_error_percent === undefined ? 0 : c.thresholds.max_error_percent ?? '';
-  $('threshold-drops').value = c.thresholds?.max_drop_percent === undefined ? 0 : c.thresholds.max_drop_percent ?? '';
+  const drops = GoMeterResults.dropLimits(c.thresholds);
+  $('threshold-drops').value = drops.total; $('threshold-scheduler-drops').value = drops.scheduler; $('scheduler-drops-field').hidden = !rateMode;
   $('threshold-rps').value = c.thresholds?.min_started_rps ?? '';
   $('journey-builder-note').hidden = !journey; $('journey-checks-note').hidden = !journey;
   $('model-help').textContent = rateMode ? 'New work arrives at your chosen rate, even when the server slows down.' : 'Each user waits for its response, then repeats. Slower responses reduce request throughput.';
@@ -292,6 +293,9 @@ function updateBuilder() {
       if (input.validity.badInput) throw new Error('Enter a number or leave the pass criterion blank.');
       c.thresholds[key] = value ? Number(value) : null;
     }
+    const schedulerDrops = $('threshold-scheduler-drops');
+    if (schedulerDrops.validity.badInput) throw new Error('Enter a number or leave the pass criterion blank.');
+    if (schedulerDrops.value.trim()) c.thresholds.max_scheduler_drop_percent = Number(schedulerDrops.value); else delete c.thresholds.max_scheduler_drop_percent;
     const workers = workerCatalog.origins();
     if (workers.length) c.workers = workers; else delete c.workers;
     builderFormError = ''; $('config-json').value = JSON.stringify(c, null, 2);
@@ -316,11 +320,12 @@ function updateInlineHints() {
     ['iterations', !$('iterations').disabled && (!$('iterations').value.trim() || !$('iterations').validity.valid) ? 'Enter a whole number from 1 to 1000000.' : ''],
     ['duration', !duration.disabled && durationSeconds(duration.value) === null ? 'Enter a positive duration, such as 10s or 2m.' : ''],
     ['threshold-p95', $('threshold-p95').value.trim() && durationSeconds($('threshold-p95').value.trim()) === null ? 'Use a positive duration, such as 200ms.' : ''],
-    ...['errors','drops','rps'].map(id => {
+    ...['errors','drops','scheduler-drops','rps'].map(id => {
       const input = $('threshold-' + id);
       return ['threshold-' + id, (input.validity.badInput || (input.value.trim() && !input.validity.valid)) ? id === 'rps' ? 'Enter a number of at least 0.' : 'Enter a percentage from 0 to 100.' : ''];
     })
   ];
+  $('threshold-drops-hint').textContent = !$('scheduler-drops-field').hidden && $('threshold-scheduler-drops').value.trim() ? 'Capacity misses only: the concurrency limit was full.' : 'All arrivals that could not start.';
   for (const [id, message] of hints) {
     const input = $(id), error = $(id + '-error');
     error.textContent = message;
@@ -355,10 +360,10 @@ function updatePreview(c) {
   const checks = node('div', undefined, 'preview-checks'), title = node('h3', 'Pass criteria');
   checks.append(title);
   const enabled = value => value !== null && value !== undefined && String(value).trim() !== '';
-  const limits = {max_error_percent:0,max_drop_percent:0,...c.thresholds}, values = [
+  const limits = {max_error_percent:0,...c.thresholds}, values = [
     [limits.p95, value => `Request p95 ≤ ${value}`],
     [limits.max_error_percent, value => `Request errors ≤ ${value}%`],
-    [limits.max_drop_percent, value => `Missed arrivals ≤ ${value}%`],
+    ...GoMeterResults.dropCriteria(c.thresholds, c.mode === 'rate').map(label => [label, value => value]),
     [limits.min_started_rps, value => `Started HTTP requests ≥ ${value}/s`]
   ];
   const list = node('div', undefined, 'preview-check-list');
@@ -368,7 +373,7 @@ function updatePreview(c) {
   if (!list.childElementCount) list.append(node('p', 'No pass criteria enabled.', 'helper'));
   checks.append(list); $('plan-preview').append(checks);
 }
-for (const id of ['name','url','method','duration','iterations','timeout','rate','vus','capacity','distribution','diagnostics','body','success-statuses','insecure','think-time','ramp-up','startup-delay','on-error','threshold-p95','threshold-errors','threshold-drops','threshold-rps']) $(id).addEventListener('input', updateBuilder);
+for (const id of ['name','url','method','duration','iterations','timeout','rate','vus','capacity','distribution','diagnostics','body','success-statuses','insecure','think-time','ramp-up','startup-delay','on-error','threshold-p95','threshold-errors','threshold-drops','threshold-scheduler-drops','threshold-rps']) $(id).addEventListener('input', updateBuilder);
 $('stop-condition').addEventListener('change', () => { syncStoppingFields(); updateBuilder(); });
 $('add-header').addEventListener('click', () => { addHeaderRow(); $('header-rows').lastElementChild.querySelector('input').focus(); });
 $('staged').addEventListener('change', () => {
@@ -518,7 +523,7 @@ async function poll() {
     if (!current || current.id === runningID) { current = run; renderRun(); }
     if (!active(run)) {
       activeID = ''; $('start').disabled = false; $('live-dot').hidden = true;
-      await refresh(); notice(run.save_error || run.error || `Run ${run.status}. Results are saved locally.`, !!run.save_error || !!run.error);
+      const done = GoMeterResults.completionNotice(run); await refresh(); notice(done.message, done.bad);
     }
   } catch (e) { notice('Live connection interrupted: ' + e.message + ' The run continues while the dashboard server is running.', true); }
   finally { polling = false; schedulePoll(); }

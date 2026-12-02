@@ -9,7 +9,7 @@
     { "name": "Overload", "duration": "2s", "rate": 300 },
     { "name": "Recovery", "duration": "2s", "rate": 20 }
   ],
-  "thresholds": { "p95": "150ms", "max_error_percent": 0, "max_drop_percent": 0 },
+  "thresholds": { "p95": "150ms", "max_error_percent": 0, "max_drop_percent": 0, "max_scheduler_drop_percent": 1 },
   "telemetry": {
     "url": "http://127.0.0.1:8787/metrics",
     "interval": "500ms",
