@@ -732,15 +732,22 @@ func (r *Result) evaluate(p config.Plan) {
 	if p.P95Limit > 0 {
 		r.Checks = append(r.Checks, Check{Name: "p95", Passed: r.Completed > 0 && r.Latency.P95MS <= float64(p.P95Limit)/1e6, Actual: r.Latency.P95MS, Limit: float64(p.P95Limit) / 1e6, Unit: "ms"})
 	}
-	for _, check := range []struct {
+	type limitCheck struct {
 		name   string
 		actual float64
 		limit  *float64
 		unit   string
-	}{
-		{"max_error_percent", r.ErrorPercent, p.Thresholds.MaxErrorPercent, "%"},
-		{"max_drop_percent", r.arrivalDropPercent(), p.Thresholds.MaxDropPercent, "%"},
-	} {
+	}
+	limits := []limitCheck{{"max_error_percent", r.ErrorPercent, p.Thresholds.MaxErrorPercent, "%"}}
+	if scheduler := p.Thresholds.MaxSchedulerDropPercent; scheduler != nil && p.Mode == "rate" {
+		a := r.Arrivals()
+		limits = append(limits,
+			limitCheck{"max_capacity_drop_percent", percentOf(a.DroppedCapacity, a.Scheduled), p.Thresholds.MaxDropPercent, "%"},
+			limitCheck{"max_scheduler_drop_percent", percentOf(a.DroppedScheduler, a.Scheduled), scheduler, "%"})
+	} else {
+		limits = append(limits, limitCheck{"max_drop_percent", r.arrivalDropPercent(), p.Thresholds.MaxDropPercent, "%"})
+	}
+	for _, check := range limits {
 		if check.limit != nil {
 			r.Checks = append(r.Checks, Check{Name: check.name, Passed: check.actual <= *check.limit, Actual: check.actual, Limit: *check.limit, Unit: check.unit})
 		}
@@ -752,6 +759,13 @@ func (r *Result) evaluate(p config.Plan) {
 	for _, check := range r.Checks {
 		r.Passed = r.Passed && check.Passed
 	}
+}
+
+func percentOf(n, total int64) float64 {
+	if total == 0 {
+		return 0
+	}
+	return 100 * float64(n) / float64(total)
 }
 
 func boolNumber(v bool) float64 {

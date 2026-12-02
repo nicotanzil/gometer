@@ -180,7 +180,7 @@ metadata can still be sensitive. Apply [artifact access rules](../SECURITY.md).
 | Validate succeeds but requests fail | Validation sends no traffic. Check the target from the generator/each worker, then inspect transport errors and timeouts |
 | HTTPS certificate failure | Check certificate trust and hostname. Workload insecure is explicit; worker and telemetry verification remain independent |
 | Fast p95 with missed demand | Missed arrivals have no latency sample. Inspect concurrency, capacity/scheduler drops, start delay, and generator resources |
-| Scheduler misses on a fast target | The generator process was paused for more than about 20 ms. Check for CPU limits or throttling, competing processes, and VM or laptop pauses, then rerun. Adding concurrency does not help. |
+| Scheduler misses on a fast target | The generator process was paused for more than about 20 ms. Check for CPU limits or throttling, competing processes, and VM or laptop pauses, then rerun. Adding concurrency does not help. New tests allow 1%; see [drop limits](configuration.md#configuration-rules) |
 | Started HTTP rate differs from journey target | Targets count whole journeys; request throughput counts logical HTTP attempts |
 | Start run disabled | Find the active dashboard run in Live run; wait for completion or stop it intentionally |
 | Worker unavailable after commit | Keep the incomplete report, inspect leases/control connectivity, and account for unknown worker traffic |

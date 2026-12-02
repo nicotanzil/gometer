@@ -62,6 +62,8 @@ does not establish company Keycloak/LDAP or Kubernetes acceptance.
   phase ends and the load deadline. Record their lateness; count older ones as missed.
 - [x] Deterministic lateness tests on a fake clock, plus a real-timer test that the
   previous scheduler fails on Linux.
+- [x] Separate `max_scheduler_drop_percent` limit, 1% by default. An explicit
+  `max_drop_percent` on its own still covers both kinds of missed arrival.
 - [ ] Publish pacing accuracy from bare-metal Linux (milestone 5).
 
 ## Current scope

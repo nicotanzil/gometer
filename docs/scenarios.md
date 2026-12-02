@@ -212,7 +212,8 @@ Schema 2 preserves top-level HTTP request aggregates and adds `journeys`,
   not just time when that scenario happened to run.
 
 The existing top-level `thresholds` remain request checks, except
-`max_drop_percent`, which always checks workload arrival drops. Add
+`max_drop_percent` and `max_scheduler_drop_percent`, which always check workload
+arrival drops. The journey `max_drop_percent` below counts both kinds of drop. Add
 `journey_thresholds` for whole-journey checks. The same fields are supported
 under each scenario's `thresholds`:
 

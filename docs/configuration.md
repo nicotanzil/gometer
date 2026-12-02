@@ -63,7 +63,8 @@ Command-line flags override the corresponding scenario fields.
 | `stages` | empty | Sequential constant-rate phases; rate `0` creates a pause |
 | `thresholds.p95` | disabled | Maximum p95 full-response latency |
 | `thresholds.max_error_percent` | `0` | Maximum percentage of completed requests that failed |
-| `thresholds.max_drop_percent` | `0` | Maximum percentage of scheduled arrivals that were dropped |
+| `thresholds.max_drop_percent` | `0` | Maximum percentage of scheduled arrivals that were dropped; capacity drops only when `max_scheduler_drop_percent` is set |
+| `thresholds.max_scheduler_drop_percent` | `1`, or unset when `max_drop_percent` is given | Rate mode: maximum percentage of scheduled arrivals dropped for scheduler delay |
 | `thresholds.min_started_rps` | disabled | Minimum dispatched requests per second over the load window |
 
 For journeys, see [application journeys](scenarios.md) for step templates,
@@ -71,7 +72,8 @@ cookie behavior, response assertions, weighted mixes, data rows, and thresholds.
 The configured `rate` and concurrency cap apply to journeys when `scenarios`
 is present. Request throughput is reported separately.
 
-Setting an error or drop threshold to JSON `null` disables that check. No
+Setting an error or drop threshold to JSON `null` disables that check, except
+`max_scheduler_drop_percent` ([drop limits](#configuration-rules)). No
 completed requests, or an interrupted run, always fails. Use `run -help` for
 available flags. `-out ''` and `-html ''` disable their respective artifacts.
 
@@ -86,7 +88,16 @@ available flags. `-out ''` and `-html ''` disable their respective artifacts.
   a positive rate. These validation limits are not tested capacity guarantees.
 - With `scenarios` present, put method and body on steps. Top-level headers and
   success statuses provide defaults. Steps stay on the base URL origin.
-- Request error and drop checks default to zero tolerance. Set percentage checks
+- The two drop limits interact. With neither given, capacity drops are limited to 0%
+  and scheduler drops to 1%. With only `max_drop_percent`, it limits both kinds
+  together, as in v0.9.0 and earlier. With `max_scheduler_drop_percent`, each kind has
+  its own limit, and results report the checks as `max_capacity_drop_percent` and
+  `max_scheduler_drop_percent`; otherwise the single check is `max_drop_percent`.
+  Setting `max_scheduler_drop_percent` to `null` always combines them.
+- A configuration that contains `max_scheduler_drop_percent` is rejected by v0.9.0
+  and earlier. Workers on those versions still accept jobs, because the coordinator
+  applies this limit.
+- Request error checks default to zero tolerance. Set percentage checks
   to `null` to disable them. An omitted p95 is disabled. A blank p95 CLI override
   (`-p95 ''`) disables a configured p95 check.
 - Explicit CLI flags take precedence over loaded fields. `-rate` removes phases;

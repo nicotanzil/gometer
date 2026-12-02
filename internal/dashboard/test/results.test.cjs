@@ -1,7 +1,7 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {accounting, checkDescription, nearestIndex, sampleTimes, readingAt} = require('../assets/results.js');
+const {accounting, checkDescription, completionNotice, dropCriteria, dropLimits, nearestIndex, sampleTimes, readingAt} = require('../assets/results.js');
 
 test('workload accounting keeps missed journeys separate from HTTP attempts', () => {
   const requests = {completed:30, succeeded:28, failed:2, scheduled:30};
@@ -59,4 +59,33 @@ test('check labels show threshold direction and preserve the backend verdict', (
   assert.equal(journey.name,'Journey p95 latency');assert.equal(journey.observed,'No samples');assert.equal(journey.rule,'≤ 300 ms');
   assert.equal(description('min_started_per_second',2,3,'journeys/s').rule,'≥ 3 journeys/s');
   assert.equal(description('<script>unknown</script>',1,2,'items').name,'<script>unknown</script>');
+});
+
+test('drop limits show the defaults without loosening an explicit total', () => {
+  assert.deepEqual(dropLimits(undefined), {total:0, scheduler:1});
+  assert.deepEqual(dropLimits({p95:'1s'}), {total:0, scheduler:1});
+  assert.deepEqual(dropLimits({max_drop_percent:0}), {total:0, scheduler:''}, 'A saved limit keeps covering both kinds of miss.');
+  assert.deepEqual(dropLimits({max_drop_percent:null}), {total:'', scheduler:''});
+  assert.deepEqual(dropLimits({max_scheduler_drop_percent:0}), {total:0, scheduler:0});
+  assert.deepEqual(dropLimits({max_scheduler_drop_percent:null}), {total:0, scheduler:''});
+  assert.deepEqual(dropLimits({max_drop_percent:3,max_scheduler_drop_percent:2}), {total:3, scheduler:2});
+});
+
+test('drop criteria name what each limit covers', () => {
+  assert.deepEqual(dropCriteria({}, true), ['Capacity misses ≤ 0%', 'Scheduler misses ≤ 1%']);
+  assert.deepEqual(dropCriteria({max_drop_percent:2}, true), ['Missed arrivals ≤ 2%']);
+  assert.deepEqual(dropCriteria({max_drop_percent:null,max_scheduler_drop_percent:0}, true), ['Scheduler misses ≤ 0%']);
+  assert.deepEqual(dropCriteria({max_drop_percent:null}, true), []);
+  assert.deepEqual(dropCriteria({}, false), ['Missed arrivals ≤ 0%'], 'Users mode has no scheduler limit.');
+  const name = key => checkDescription({name:key,actual:1,limit:1,unit:'%',passed:true}).name;
+  assert.deepEqual(['max_capacity_drop_percent','max_scheduler_drop_percent','max_drop_percent'].map(name), ['Capacity misses','Scheduler misses','Missed workload demand']);
+});
+
+test('a finished run never reports a failure as success', () => {
+  const bad = run => completionNotice(run).bad;
+  assert.equal(bad({status:'passed'}), false);
+  assert.equal(bad({status:'interrupted'}), false, 'Stopping a run on purpose is not an error.');
+  for (const status of ['failed','error','abandoned']) assert.equal(bad({status}), true, status);
+  assert.deepEqual(completionNotice({status:'passed',save_error:'Disk full'}), {message:'Disk full',bad:true});
+  assert.equal(completionNotice({status:'failed'}).message, 'Run failed. Results are saved locally.');
 });

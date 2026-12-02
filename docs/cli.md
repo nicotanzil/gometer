@@ -93,7 +93,8 @@ precedence over an unspecified flag.
 | `-insecure` | `false` | Skip workload HTTPS certificate/hostname checks |
 | `-p95` | disabled | Maximum request p95, such as `200ms`; `''` disables it |
 | `-max-error-percent` | `0` | Maximum failed/completed request percentage |
-| `-max-drop-percent` | `0` | Maximum missed/scheduled workload percentage |
+| `-max-drop-percent` | `0` | Maximum missed/scheduled workload percentage. Given without the next flag, it limits capacity and scheduler misses together |
+| `-max-scheduler-drop-percent` | `1` | Rate mode: maximum percentage missed by the generator itself. `-max-drop-percent` then limits only capacity misses |
 | `-min-started-rps` | disabled | Minimum dispatched HTTP attempts/s over the load window |
 | `-journey-timeout` | `30s` | Whole-journey deadline, including pauses |
 | `-journey-p95` | disabled | Maximum whole-journey p95; requires scenarios |

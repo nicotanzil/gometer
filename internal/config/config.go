@@ -19,7 +19,32 @@ type Thresholds struct {
 	P95             string   `json:"p95,omitempty"`
 	MaxErrorPercent *float64 `json:"max_error_percent"`
 	MaxDropPercent  *float64 `json:"max_drop_percent"`
-	MinStartedRPS   *float64 `json:"min_started_rps,omitempty"`
+	// When set, this limits arrivals the generator itself missed, and
+	// MaxDropPercent limits only capacity misses. When nil, MaxDropPercent
+	// limits both together.
+	MaxSchedulerDropPercent *float64 `json:"max_scheduler_drop_percent,omitempty"`
+	MinStartedRPS           *float64 `json:"min_started_rps,omitempty"`
+}
+
+// omitted marks a drop limit that a document leaves out. JSON cannot express NaN,
+// so it never collides with a supplied value.
+func omitted(v *float64) bool { return v != nil && math.IsNaN(*v) }
+
+// applyDropDefaults fills in omitted drop limits. A document that sets only
+// max_drop_percent keeps it as the limit on all missed arrivals: the scheduler
+// allowance must never loosen a limit somebody wrote down.
+func (t *Thresholds) applyDropDefaults() {
+	d := Defaults().Thresholds
+	total := !omitted(t.MaxDropPercent)
+	if !total {
+		t.MaxDropPercent = d.MaxDropPercent
+	}
+	if omitted(t.MaxSchedulerDropPercent) {
+		t.MaxSchedulerDropPercent = d.MaxSchedulerDropPercent
+		if total {
+			t.MaxSchedulerDropPercent = nil
+		}
+	}
 }
 
 type Stage struct {
@@ -88,13 +113,13 @@ type Plan struct {
 }
 
 func Defaults() Config {
-	zeroError, zeroDrop := 0.0, 0.0
+	zeroError, zeroDrop, schedulerDrop := 0.0, 0.0, 1.0
 	zeroJourneyError := 0.0
 	diagnostics := true
 	return Config{
 		Name: "HTTP test", Method: "GET", Mode: "users", Duration: "10s",
 		VUs: 10, MaxInFlight: 100, Timeout: "5s", MaxResponseBytes: 10 << 20,
-		Thresholds:     Thresholds{MaxErrorPercent: &zeroError, MaxDropPercent: &zeroDrop},
+		Thresholds:     Thresholds{MaxErrorPercent: &zeroError, MaxDropPercent: &zeroDrop, MaxSchedulerDropPercent: &schedulerDrop},
 		JourneyTimeout: "30s", JourneyThresholds: JourneyThresholds{MaxErrorPercent: &zeroJourneyError},
 		ArrivalDistribution: "constant", Seed: 1,
 		Diagnostics: &diagnostics,
@@ -141,11 +166,14 @@ func Load(r io.Reader) (Config, error) {
 		return Config{}, fmt.Errorf("configuration exceeds 1 MiB")
 	}
 	c := Defaults()
+	dropLimit, schedulerLimit := math.NaN(), math.NaN()
+	c.Thresholds.MaxDropPercent, c.Thresholds.MaxSchedulerDropPercent = &dropLimit, &schedulerLimit
 	dec := json.NewDecoder(strings.NewReader(string(data)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
 		return Config{}, fmt.Errorf("decode configuration: %w", err)
 	}
+	c.Thresholds.applyDropDefaults()
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
 		return Config{}, fmt.Errorf("configuration must contain exactly one JSON object")
@@ -338,7 +366,7 @@ func (c Config) Validate() (Plan, error) {
 			return p, err
 		}
 	}
-	for name, v := range map[string]*float64{"max_error_percent": c.Thresholds.MaxErrorPercent, "max_drop_percent": c.Thresholds.MaxDropPercent} {
+	for name, v := range map[string]*float64{"max_error_percent": c.Thresholds.MaxErrorPercent, "max_drop_percent": c.Thresholds.MaxDropPercent, "max_scheduler_drop_percent": c.Thresholds.MaxSchedulerDropPercent} {
 		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 || *v > 100) {
 			return p, fmt.Errorf("thresholds.%s must be between 0 and 100", name)
 		}

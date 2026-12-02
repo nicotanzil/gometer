@@ -237,6 +237,9 @@ func Run(ctx context.Context, c config.Config, opts Options) (engine.Result, err
 	local := c
 	local.Workers = nil
 	local.Telemetry = nil
+	// Only the coordinator judges results. Workers released before this field
+	// existed would reject it.
+	local.Thresholds.MaxSchedulerDropPercent = nil
 	data, err := json.Marshal(local)
 	if err != nil {
 		return engine.Result{}, err

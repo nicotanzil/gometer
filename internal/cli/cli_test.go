@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"gometer/internal/distributed"
 	"gometer/internal/engine"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,6 +31,53 @@ func TestCLIProducesReportsAndUsesFailureExitCode(t *testing.T) {
 		if info, err := os.Stat(filepath.Join(dir, name)); err != nil || info.Size() == 0 {
 			t.Fatalf("missing report %s: %v", name, err)
 		}
+	}
+}
+
+func TestCLIDropLimitFlags(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }))
+	defer s.Close()
+	dir := t.TempDir()
+	saved := filepath.Join(dir, "saved.json")
+	if err := os.WriteFile(saved, []byte(`{"url":"`+s.URL+`","mode":"rate","rate":5,"duration":"200ms","thresholds":{"max_drop_percent":0}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		args []string
+		want map[string]float64
+	}{
+		{"defaults", nil, map[string]float64{"max_capacity_drop_percent": 0, "max_scheduler_drop_percent": 1}},
+		{"total alone covers both", []string{"-max-drop-percent", "2"}, map[string]float64{"max_drop_percent": 2}},
+		{"scheduler alone", []string{"-max-scheduler-drop-percent", "3"}, map[string]float64{"max_capacity_drop_percent": 0, "max_scheduler_drop_percent": 3}},
+		{"both", []string{"-max-scheduler-drop-percent", "3", "-max-drop-percent", "2"}, map[string]float64{"max_capacity_drop_percent": 2, "max_scheduler_drop_percent": 3}},
+		{"saved limit stays combined", []string{"-config", saved}, map[string]float64{"max_drop_percent": 0}},
+	} {
+		out := filepath.Join(dir, "run.json")
+		args := append([]string{"run", "-quiet", "-out", out, "-html", ""}, test.args...)
+		if !slices.Contains(test.args, "-config") {
+			args = append(args, "-url", s.URL, "-rate", "5", "-duration", "200ms")
+		}
+		var stdout, stderr bytes.Buffer
+		Run(context.Background(), args, &stdout, &stderr)
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatalf("%s: %v %s", test.name, err, &stderr)
+		}
+		var result engine.Result
+		if err := json.Unmarshal(data, &result); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]float64{}
+		for _, check := range result.Checks {
+			if strings.HasSuffix(check.Name, "_drop_percent") {
+				got[check.Name] = check.Limit
+			}
+		}
+		if !maps.Equal(got, test.want) {
+			t.Errorf("%s: limits %v, want %v", test.name, got, test.want)
+		}
+		os.Remove(out)
 	}
 }
 
